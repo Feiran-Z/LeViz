@@ -7,7 +7,13 @@ import { PilotNotice } from '../components/pilot/PilotNotice';
 import { PreviewBuildGate } from '../components/pilot/PreviewBuildGate';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Icon } from '../components/ui/Icons';
-import { MAX_LESSON_FILE_BYTES, parseLesson, serializeLesson } from '../domain/serialize';
+import {
+  backupSizeError,
+  formatBytes,
+  MAX_LESSON_FILE_BYTES,
+  utf8ByteLength,
+} from '../domain/backupLimits';
+import { parseLesson, serializeLesson } from '../domain/serialize';
 import { WORKSPACE_KIND } from '../domain/workspace';
 import type { Lesson, LessonSummary } from '../domain/types';
 import { useThemeToggle } from '../hooks/useTheme';
@@ -88,10 +94,7 @@ export function LessonListPage() {
   const handleImport = async (file: File) => {
     try {
       if (file.size > MAX_LESSON_FILE_BYTES) {
-        notify(
-          `Lesson files are limited to ${Math.floor(MAX_LESSON_FILE_BYTES / (1024 * 1024))} MB.`,
-          'error',
-        );
+        notify(`Lesson files are limited to ${formatBytes(MAX_LESSON_FILE_BYTES)}.`, 'error');
         return;
       }
       const json = await readFileAsText(file);
@@ -123,7 +126,13 @@ export function LessonListPage() {
     try {
       const lesson = await getDocument(summary.id);
       if (!lesson) throw new Error('Lesson not found.');
-      downloadText(`${slugify(summary.title)}.leviz.json`, serializeLesson(lesson));
+      const serialized = serializeLesson(lesson);
+      const sizeError = backupSizeError('lesson', utf8ByteLength(serialized));
+      if (sizeError) {
+        notify(`${sizeError} Shorten its notes or split it into smaller lessons.`, 'error');
+        return;
+      }
+      downloadText(`${slugify(summary.title)}.leviz.json`, serialized);
       notify('Lesson exported.', 'success');
     } catch (cause) {
       notify(cause instanceof Error ? cause.message : 'Export failed.', 'error');

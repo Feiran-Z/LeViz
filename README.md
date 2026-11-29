@@ -32,7 +32,8 @@ browser print dialog handles paper and PDF.
   vary.
 - **Imports are validated.** Lesson and workspace files are checked for document shape,
   IDs, roster references, rich-text nodes, and safe `http`/`https`/`mailto` links.
-  Oversized files are rejected before parsing.
+  Oversized files are rejected before parsing, and exports above the same limits are
+  blocked before download.
 - **Teach mode does not edit lessons.** It opens a read-only run; timers and chimes
   are local to the tab.
 - **Print materials is local too.** The seating sheet and cards use the lesson's

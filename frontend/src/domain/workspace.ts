@@ -1,3 +1,4 @@
+import { MAX_WORKSPACE_FILE_BYTES, utf8ByteLength } from './backupLimits';
 import { newId } from './lesson';
 import { normalizeLessonDocument } from './serialize';
 import { validateClassRoster } from './validate';
@@ -11,7 +12,7 @@ import type { ClassRoster, Lesson } from './types';
 
 export const WORKSPACE_KIND = 'leviz-workspace';
 export const WORKSPACE_SCHEMA_VERSION = 1;
-export const MAX_WORKSPACE_FILE_BYTES = 25 * 1024 * 1024;
+export { MAX_WORKSPACE_FILE_BYTES } from './backupLimits';
 
 export interface WorkspaceBackup {
   kind: typeof WORKSPACE_KIND;
@@ -45,7 +46,7 @@ export function serializeWorkspace(
 }
 
 export function parseWorkspace(json: string): WorkspaceBackup {
-  if (json.length > MAX_WORKSPACE_FILE_BYTES) {
+  if (utf8ByteLength(json) > MAX_WORKSPACE_FILE_BYTES) {
     throw new Error('Invalid workspace backup: file is too large.');
   }
 

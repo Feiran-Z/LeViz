@@ -1,8 +1,9 @@
+import { MAX_LESSON_FILE_BYTES, utf8ByteLength } from './backupLimits';
 import type { Lesson } from './types';
 import { validateLessonDocument } from './validate';
 
 export const SCHEMA_VERSION = 1;
-export const MAX_LESSON_FILE_BYTES = 5 * 1024 * 1024;
+export { MAX_LESSON_FILE_BYTES } from './backupLimits';
 
 export interface LessonFile {
   schemaVersion: number;
@@ -28,7 +29,7 @@ function assert(condition: unknown, message: string): asserts condition {
  * written (classSize, designed engagement) are filled with sensible defaults.
  */
 export function parseLesson(json: string): Lesson {
-  if (json.length > MAX_LESSON_FILE_BYTES) {
+  if (utf8ByteLength(json) > MAX_LESSON_FILE_BYTES) {
     throw new Error('Invalid lesson file: file is too large.');
   }
 

@@ -15,10 +15,10 @@ below are relative to `LeViz/frontend/`.
 Every command below was executed against Phase 1 of the implementation plan on this
 machine. Evidence from that run:
 
-- `npm test` → **23 files, 174 tests passed**, including the class-repository contract,
+- `npm test` → **24 files, 177 tests passed**, including the class-repository contract,
   the IndexedDB v1 → v2 migration, the teach timer/close/restart tests, the print
-  materials builder, the workspace backup planner/repository, and strict import
-  validation with link safety and file-size caps.
+  materials builder, the workspace backup planner/repository, strict import validation
+  with link safety, and shared byte-based backup-size limits.
 - `npm run build` → `dist/` emitted; strict TypeScript clean. JS bundle ~1.24 MB
   (382 kB gzip) with Vite's chunk-size warning (expected: Konva + TipTap).
 - `node .claude/skills/run-leviz-frontend/driver.mjs --flow lesson` → **all 38 checks

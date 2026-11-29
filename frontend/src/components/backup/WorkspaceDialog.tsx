@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  backupSizeError,
+  formatBytes,
   MAX_WORKSPACE_FILE_BYTES,
+  utf8ByteLength,
+} from '../../domain/backupLimits';
+import {
   parseWorkspace,
   serializeWorkspace,
   type WorkspaceBackup,
@@ -111,9 +116,15 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
     setError(null);
     try {
       const backup = await createBackup();
+      const serialized = serializeWorkspace(backup.lessons, backup.classes, backup.exportedAt);
+      const sizeError = backupSizeError('workspace', utf8ByteLength(serialized));
+      if (sizeError) {
+        setError(`${sizeError} Remove large content or export lessons individually.`);
+        return;
+      }
       downloadText(
         `leviz-backup-${backup.exportedAt.slice(0, 10)}.leviz-backup.json`,
-        serializeWorkspace(backup.lessons, backup.classes, backup.exportedAt),
+        serialized,
       );
       const stamp = new Date().toISOString();
       writeLastBackup(stamp);
@@ -136,11 +147,7 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
   const handleRestoreFile = async (file: File) => {
     setError(null);
     if (file.size > MAX_WORKSPACE_FILE_BYTES) {
-      setError(
-        `Workspace backups are limited to ${Math.floor(
-          MAX_WORKSPACE_FILE_BYTES / (1024 * 1024),
-        )} MB.`,
-      );
+      setError(`Workspace backups are limited to ${formatBytes(MAX_WORKSPACE_FILE_BYTES)}.`);
       return;
     }
     setBusy(true);
