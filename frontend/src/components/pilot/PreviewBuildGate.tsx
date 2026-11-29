@@ -99,7 +99,8 @@ export function PreviewBuildGate({
           Disclaimer
         </h2>
         <p id="preview-gate-description" className="mt-3 text-sm leading-relaxed text-secondary">
-          Lesson plans are saved locally only. You can export your lesson plans as JSON files and import them later. LeViz is in preview build. By using it, you solemnly swear that you will provide feedback and suggestions via the
+          Lesson plans are saved locally only. You can export your lesson plans as JSON files and import them later.
+          LeViz is in preview build. By using it, you solemnly swear that you will provide feedback and suggestions via the
           Microsoft Form:
         </p>
         <a
