@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createLesson } from '../domain/lesson';
+import type { Lesson } from '../domain/types';
 import { setLessonRepository } from '../repositories';
 import type { LessonRepository } from '../repositories/types';
-import { closeLesson } from './lessonSession';
+import { closeLesson, openLesson } from './lessonSession';
 import { useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
@@ -23,6 +24,21 @@ beforeEach(() => {
   setLessonRepository(repository);
   useLessonStore.getState().hydrate(createLesson('Teach close'), 'ready');
   useRosterStore.getState().load([]);
+});
+
+describe('openLesson', () => {
+  it('turns a corrupt stored lesson into a load error', async () => {
+    const corrupt = {
+      ...createLesson('Corrupt'),
+      segments: [{ id: 'broken' }],
+    } as unknown as Lesson;
+    setLessonRepository({ ...repository, getLesson: async () => corrupt });
+
+    await openLesson(corrupt.id);
+
+    expect(useLessonStore.getState().status).toBe('error');
+    expect(useLessonStore.getState().saveError).toMatch(/damaged/);
+  });
 });
 
 describe('closeLesson', () => {

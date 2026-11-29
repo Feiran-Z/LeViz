@@ -6,6 +6,7 @@ import { useLessonStore } from '../../stores/lessonStore';
 import { useUiStore } from '../../stores/uiStore';
 import { redoLesson, undoLesson, useLessonHistory } from '../../hooks/useUndoRedo';
 import { useThemeToggle } from '../../hooks/useTheme';
+import { backupSizeError, utf8ByteLength } from '../../domain/backupLimits';
 import { serializeLesson } from '../../domain/serialize';
 import { downloadText } from '../../lib/download';
 import { slugify } from '../../lib/format';
@@ -15,6 +16,7 @@ function SaveIndicator() {
   const saveState = useLessonStore((state) => state.saveState);
   const save = useLessonStore((state) => state.save);
   const saveError = useLessonStore((state) => state.saveError);
+  const pendingSave = useLessonStore((state) => state.pendingSave);
 
   if (saveState === 'saving') {
     return <span className="text-[11px] text-secondary">Saving…</span>;
@@ -31,6 +33,9 @@ function SaveIndicator() {
         Save failed · retry
       </button>
     );
+  }
+  if (pendingSave) {
+    return <span className="text-[11px] text-secondary">Unsaved changes</span>;
   }
   if (saveState === 'saved') {
     return (
@@ -98,7 +103,13 @@ export function TopBar({ onRequestDelete }: { onRequestDelete: () => void }) {
   const exportLesson = () => {
     const document = currentLessonDocument();
     if (!document) return;
-    downloadText(`${slugify(document.title)}.leviz.json`, serializeLesson(document));
+    const serialized = serializeLesson(document);
+    const sizeError = backupSizeError('lesson', utf8ByteLength(serialized));
+    if (sizeError) {
+      notify(`${sizeError} Shorten its notes or split it into smaller lessons.`, 'error');
+      return;
+    }
+    downloadText(`${slugify(document.title)}.leviz.json`, serialized);
     notify('Lesson exported as JSON.', 'success');
   };
 

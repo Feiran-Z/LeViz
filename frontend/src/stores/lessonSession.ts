@@ -1,7 +1,5 @@
-import { normalizeLessonEngagement } from '../domain/engagement';
-import { resolveClassSize } from '../domain/lesson';
-import type { Lesson } from '../domain/types';
 import { getLessonRepository } from '../repositories';
+import { validateLessonDocument } from '../domain/validate';
 import { useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
@@ -24,15 +22,19 @@ export async function openLesson(id: string): Promise<void> {
       useLessonStore.getState().hydrate(null, 'missing');
       return;
     }
-    // Documents saved before classSize existed infer it from the roster.
-    // The same pass fills the class link for documents written before classes.
-    const withDefaults: Lesson = {
-      ...lesson,
-      classSize: resolveClassSize(lesson.classSize, lesson.roster.length),
-      classId: lesson.classId ?? null,
-    };
-    // Documents saved before designed engagement existed gain its defaults.
-    const normalized = normalizeLessonEngagement(withDefaults);
+    // Stored documents pass the same strict validator as imports. Old fields
+    // receive their defaults; damaged records become a load error, never a
+    // render crash.
+    let normalized;
+    try {
+      normalized = validateLessonDocument(lesson);
+    } catch (cause) {
+      throw new Error(
+        `This saved lesson is damaged and could not be opened: ${
+          cause instanceof Error ? cause.message : 'unknown error.'
+        }`,
+      );
+    }
     useRosterStore.getState().load(normalized.roster);
     useLessonStore.getState().hydrate(normalized, 'ready');
   } catch (cause) {

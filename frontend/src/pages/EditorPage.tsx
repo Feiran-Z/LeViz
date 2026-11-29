@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Icon } from '../components/ui/Icons';
+import { SaveFailureBanner } from '../components/layout/SaveFailureBanner';
 import { TopBar } from '../components/layout/TopBar';
 import { RightPanel } from '../components/panels/RightPanel';
 import { SegmentOutline } from '../components/panels/SegmentOutline';
@@ -135,6 +136,8 @@ export function EditorPage() {
   const status = useLessonStore((state) => state.status);
   const lesson = useLessonStore((state) => state.lesson);
   const saveError = useLessonStore((state) => state.saveError);
+  const saveState = useLessonStore((state) => state.saveState);
+  const pendingSave = useLessonStore((state) => state.pendingSave);
   const removeNode = useLessonStore((state) => state.removeNode);
   const removeLesson = useLibraryStore((state) => state.remove);
   const notify = useUiStore((state) => state.notify);
@@ -154,6 +157,16 @@ export function EditorPage() {
   useEffect(() => {
     document.title = lesson ? `${lesson.title} · LeViz` : 'LeViz';
   }, [lesson?.title]);
+
+  useEffect(() => {
+    if (!pendingSave && saveState !== 'saving' && saveState !== 'error') return undefined;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [pendingSave, saveState]);
 
   const segments = lesson?.segments ?? [];
   const activeSegment = segments.find((segment) => segment.id === activeSegmentId) ?? null;
@@ -196,6 +209,12 @@ export function EditorPage() {
       notify(cause instanceof Error ? cause.message : 'Could not delete lesson.', 'error');
     }
   };
+
+  // Dev-only trigger used by the Playwright error-boundary flow. The production
+  // build folds this away because import.meta.env.DEV is statically false.
+  const forcedCrash =
+    import.meta.env.DEV &&
+    new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('crash');
 
   if (status === 'loading' || status === 'idle') {
     return (
@@ -242,9 +261,14 @@ export function EditorPage() {
     );
   }
 
+  if (forcedCrash) {
+    throw new Error('Forced LeViz UI crash for the error-boundary test.');
+  }
+
   return (
     <div className="flex h-full flex-col overflow-hidden bg-page print:h-auto print:overflow-visible">
       <TopBar onRequestDelete={() => setDeleteOpen(true)} />
+      <SaveFailureBanner />
 
       {viewMode === 'overview' ? (
         <LessonOverview />

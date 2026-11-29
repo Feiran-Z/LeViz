@@ -43,6 +43,8 @@ interface LessonState {
   saveState: SaveState;
   saveError: string | null;
   lastSavedAt: string | null;
+  /** True while an edit is waiting for the debounced autosave to run. */
+  pendingSave: boolean;
   /** Incremented by every document mutation; autosave keys off it. */
   docRevision: number;
 
@@ -50,6 +52,7 @@ interface LessonState {
   hydrate: (lesson: Lesson | null, status: LessonStatus, error?: string | null) => void;
   save: () => Promise<void>;
   markDirty: () => void;
+  setPendingSave: (pending: boolean) => void;
 
   setTitle: (title: string) => void;
   setLessonDate: (date: string | null) => void;
@@ -134,9 +137,16 @@ export const useLessonStore = create<LessonState>()(
         saveState: 'idle',
         saveError: null,
         lastSavedAt: null,
+        pendingSave: false,
         docRevision: 0,
 
-        beginLoad: () => set({ status: 'loading', saveState: 'idle', saveError: null }),
+        beginLoad: () =>
+          set({
+            status: 'loading',
+            saveState: 'idle',
+            saveError: null,
+            pendingSave: false,
+          }),
 
         hydrate: (lesson, status, error = null) => {
           set({
@@ -145,6 +155,7 @@ export const useLessonStore = create<LessonState>()(
             saveState: lesson ? 'saved' : 'idle',
             lastSavedAt: lesson?.updatedAt ?? null,
             saveError: error,
+            pendingSave: false,
             docRevision: 0,
           });
           useLessonStore.temporal.getState().clear();
@@ -189,6 +200,8 @@ export const useLessonStore = create<LessonState>()(
           set((state) => ({
             docRevision: state.docRevision + 1,
           })),
+
+        setPendingSave: (pending) => set({ pendingSave: pending }),
 
         setTitle: (title) => mutate((lesson) => ({ ...lesson, title })),
         setLessonDate: (date) => mutate((lesson) => ({ ...lesson, lessonDate: date })),

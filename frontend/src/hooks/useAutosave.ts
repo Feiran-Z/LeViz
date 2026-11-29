@@ -17,11 +17,13 @@ export function useAutosave(): void {
       if (!pending) return;
       pending = false;
       window.clearTimeout(timer);
+      useLessonStore.getState().setPendingSave(false);
       void useLessonStore.getState().save();
     };
 
     const schedule = () => {
       pending = true;
+      useLessonStore.getState().setPendingSave(true);
       window.clearTimeout(timer);
       timer = window.setTimeout(flush, AUTOSAVE_DELAY_MS);
     };

@@ -58,6 +58,29 @@ describe('lessonStore.save', () => {
     expect(useLessonStore.getState().lesson?.title).toBe('Second');
   });
 
+  it('reports a failed save and can retry', async () => {
+    let fail = true;
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        if (fail) throw new Error('Storage is full.');
+        savedLessonTitle = lesson.title;
+        return lesson;
+      },
+    });
+    useLessonStore.getState().setTitle('Retry me');
+
+    await useLessonStore.getState().save();
+    expect(useLessonStore.getState().saveState).toBe('error');
+    expect(useLessonStore.getState().saveError).toMatch(/Storage is full/);
+
+    fail = false;
+    await useLessonStore.getState().save();
+    expect(useLessonStore.getState().saveState).toBe('saved');
+    expect(useLessonStore.getState().saveError).toBeNull();
+    expect(savedLessonTitle).toBe('Retry me');
+  });
+
   it('places a full mock-trial class even when group sizes do not match node capacities', () => {
     useLessonStore.getState().setClassSize(24);
     const students = classOf(24);

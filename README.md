@@ -36,6 +36,9 @@ browser print dialog handles paper and PDF.
   blocked before download.
 - **Teach mode does not edit lessons.** It opens a read-only run; timers and chimes
   are local to the tab.
+- **Failures are recoverable.** A broken page shows a recovery screen with a
+  download-a-copy action. A failed autosave shows a persistent Retry/Download banner,
+  and the browser warns before closing with unsaved changes.
 - **Print materials is local too.** The seating sheet and cards use the lesson's
   saved roster; the browser print dialog sends nothing to a server.
 - **Desktop and laptop first.** The editor is usable on a tablet; phone layout is
