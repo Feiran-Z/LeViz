@@ -1,5 +1,6 @@
 import { newId } from './lesson';
 import { normalizeLessonDocument } from './serialize';
+import { validateClassRoster } from './validate';
 import type { ClassRoster, Lesson } from './types';
 
 /**
@@ -10,6 +11,7 @@ import type { ClassRoster, Lesson } from './types';
 
 export const WORKSPACE_KIND = 'leviz-workspace';
 export const WORKSPACE_SCHEMA_VERSION = 1;
+export const MAX_WORKSPACE_FILE_BYTES = 25 * 1024 * 1024;
 
 export interface WorkspaceBackup {
   kind: typeof WORKSPACE_KIND;
@@ -25,25 +27,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`Invalid workspace backup: ${message}`);
-}
-
-function normalizeClassRoster(value: unknown, index: number): ClassRoster {
-  const label = `class ${index + 1}`;
-  assert(isRecord(value), `${label} must be an object.`);
-  assert(
-    typeof value['id'] === 'string' && value['id'].length > 0,
-    `${label}.id is required.`,
-  );
-  assert(typeof value['name'] === 'string', `${label}.name is required.`);
-  assert(Array.isArray(value['students']), `${label}.students must be an array.`);
-  for (const student of value['students']) {
-    assert(isRecord(student), `${label} has a malformed student.`);
-    assert(typeof student['id'] === 'string', `${label} has a student without an id.`);
-    assert(typeof student['name'] === 'string', `${label} has a student without a name.`);
-  }
-  assert(typeof value['createdAt'] === 'string', `${label}.createdAt is required.`);
-  assert(typeof value['updatedAt'] === 'string', `${label}.updatedAt is required.`);
-  return structuredClone(value) as unknown as ClassRoster;
 }
 
 export function serializeWorkspace(
@@ -62,6 +45,10 @@ export function serializeWorkspace(
 }
 
 export function parseWorkspace(json: string): WorkspaceBackup {
+  if (json.length > MAX_WORKSPACE_FILE_BYTES) {
+    throw new Error('Invalid workspace backup: file is too large.');
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -91,7 +78,28 @@ export function parseWorkspace(json: string): WorkspaceBackup {
       );
     }
   });
-  const classes = parsed['classes'].map((value, index) => normalizeClassRoster(value, index));
+  const classes = parsed['classes'].map((value, index) => {
+    try {
+      return validateClassRoster(value);
+    } catch (cause) {
+      throw new Error(
+        `Invalid workspace backup: class ${index + 1}: ${
+          cause instanceof Error ? cause.message : 'unknown error.'
+        }`,
+      );
+    }
+  });
+
+  const lessonIds = new Set<string>();
+  for (const lesson of lessons) {
+    assert(!lessonIds.has(lesson.id), `duplicate lesson id “${lesson.id}”.`);
+    lessonIds.add(lesson.id);
+  }
+  const classIds = new Set<string>();
+  for (const roster of classes) {
+    assert(!classIds.has(roster.id), `duplicate class id “${roster.id}”.`);
+    classIds.add(roster.id);
+  }
 
   return {
     kind: WORKSPACE_KIND,

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createClassRoster } from './classRoster';
 import { createLesson, createStudent, createTextSegment } from './lesson';
 import {
+  MAX_WORKSPACE_FILE_BYTES,
   WORKSPACE_KIND,
   WORKSPACE_SCHEMA_VERSION,
   parseWorkspace,
@@ -76,6 +77,29 @@ describe('workspace backup', () => {
         JSON.stringify({ ...backup([], []), classes: [{ id: 'c1', name: 'No students' }] }),
       ),
     ).toThrow(/class 1/);
+  });
+
+  it('rejects duplicate lesson and class ids', () => {
+    const first = lesson('l1');
+    expect(() => parseWorkspace(JSON.stringify(backup([first, first], [])))).toThrow(
+      /duplicate lesson id/,
+    );
+    const rosterValue = roster('c1');
+    expect(() =>
+      parseWorkspace(JSON.stringify(backup([], [rosterValue, rosterValue]))),
+    ).toThrow(/duplicate class id/);
+  });
+
+  it('rejects class students that reference outside the class', () => {
+    const broken = roster('c1', 'Period 3');
+    broken.students[0]!.notWith = ['missing'];
+    expect(() => parseWorkspace(JSON.stringify(backup([], [broken])))).toThrow(
+      /unknown student/,
+    );
+  });
+
+  it('rejects oversized workspace files before parsing', () => {
+    expect(() => parseWorkspace('x'.repeat(MAX_WORKSPACE_FILE_BYTES + 1))).toThrow(/too large/);
   });
 });
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { safeLinkHref } from '../../domain/links';
 import type { RichTextDoc, RichTextNode } from '../../domain/types';
 
 function hasText(node: RichTextNode): boolean {
@@ -12,12 +13,14 @@ function renderText(node: RichTextNode, key: string): ReactNode {
     if (mark.type === 'bold') content = <strong>{content}</strong>;
     else if (mark.type === 'italic') content = <em>{content}</em>;
     else if (mark.type === 'link') {
-      const href = typeof mark.attrs?.['href'] === 'string' ? mark.attrs['href'] : '#';
-      content = (
-        <a href={href} target="_blank" rel="noreferrer">
-          {content}
-        </a>
-      );
+      const href = safeLinkHref(mark.attrs?.['href']);
+      if (href) {
+        content = (
+          <a href={href} target="_blank" rel="noreferrer">
+            {content}
+          </a>
+        );
+      }
     }
   }
   return <span key={key}>{content}</span>;

@@ -7,7 +7,7 @@ import { PilotNotice } from '../components/pilot/PilotNotice';
 import { PreviewBuildGate } from '../components/pilot/PreviewBuildGate';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Icon } from '../components/ui/Icons';
-import { parseLesson, serializeLesson } from '../domain/serialize';
+import { MAX_LESSON_FILE_BYTES, parseLesson, serializeLesson } from '../domain/serialize';
 import { WORKSPACE_KIND } from '../domain/workspace';
 import type { Lesson, LessonSummary } from '../domain/types';
 import { useThemeToggle } from '../hooks/useTheme';
@@ -87,6 +87,13 @@ export function LessonListPage() {
 
   const handleImport = async (file: File) => {
     try {
+      if (file.size > MAX_LESSON_FILE_BYTES) {
+        notify(
+          `Lesson files are limited to ${Math.floor(MAX_LESSON_FILE_BYTES / (1024 * 1024))} MB.`,
+          'error',
+        );
+        return;
+      }
       const json = await readFileAsText(file);
       try {
         const probe = JSON.parse(json) as { kind?: unknown } | null;

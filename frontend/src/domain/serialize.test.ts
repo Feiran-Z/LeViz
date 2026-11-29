@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CLASS_SIZE, createCanvasNode, createLayoutSegment, createLesson, createStudent, createTextSegment } from './lesson';
-import { parseLesson, SCHEMA_VERSION, serializeLesson } from './serialize';
+import { MAX_LESSON_FILE_BYTES, parseLesson, SCHEMA_VERSION, serializeLesson } from './serialize';
 import type { Lesson } from './types';
 
 function richLesson(): Lesson {
@@ -117,7 +117,118 @@ describe('serialize', () => {
   });
 
   it('rejects a malformed segment', () => {
-    const broken = { schemaVersion: 1, lesson: { id: 'x', title: 'x', roster: [], segments: [{}] } };
-    expect(() => parseLesson(JSON.stringify(broken))).toThrow(/segment/);
+    const lesson = createLesson('Malformed');
+    lesson.segments = [{} as never];
+    expect(() => parseLesson(serializeLesson(lesson))).toThrow(/segment/);
+  });
+
+  it('rejects an unknown canvas node type', () => {
+    const lesson = createLesson('Bad node');
+    const layout = createLayoutSegment('custom');
+    layout.canvas.nodes = [
+      { ...createCanvasNode('station', 0, 0), type: 'spaceship' as never },
+    ];
+    lesson.segments = [layout];
+    expect(() => parseLesson(serializeLesson(lesson))).toThrow(/not supported/);
+  });
+
+  it('rejects duplicate student and segment ids', () => {
+    const lesson = createLesson('Duplicates');
+    const student = createStudent('Ada');
+    lesson.roster = [student, { ...student }];
+    expect(() => parseLesson(serializeLesson(lesson))).toThrow(/duplicate student id/);
+
+    const other = createLesson('Duplicate segments');
+    const first = createTextSegment('One');
+    other.segments = [first, { ...first, title: 'Two' }];
+    expect(() => parseLesson(serializeLesson(other))).toThrow(/duplicate id/);
+  });
+
+  it('rejects assignments to students outside the roster', () => {
+    const lesson = createLesson('Unknown assignment');
+    lesson.roster = [createStudent('Ada')];
+    const layout = createLayoutSegment('custom');
+    layout.canvas.nodes = [
+      createCanvasNode('station', 0, 0, { assignedStudentIds: ['missing'] }),
+    ];
+    lesson.segments = [layout];
+    expect(() => parseLesson(serializeLesson(lesson))).toThrow(/unknown student/);
+  });
+
+  it('rejects invalid geometry and over-capacity nodes', () => {
+    const lesson = createLesson('Geometry');
+    lesson.roster = [createStudent('Ada')];
+    const layout = createLayoutSegment('custom');
+    layout.canvas.nodes = [
+      createCanvasNode('station', 0, 0, { width: -1 }),
+    ];
+    lesson.segments = [layout];
+    expect(() => parseLesson(serializeLesson(lesson))).toThrow(/width/);
+
+    const over = createLesson('Over capacity');
+    over.roster = [createStudent('Ada')];
+    const overLayout = createLayoutSegment('custom');
+    overLayout.canvas.nodes = [
+      createCanvasNode('station', 0, 0, {
+        capacity: 0,
+        assignedStudentIds: [over.roster[0]!.id],
+      }),
+    ];
+    over.segments = [overLayout];
+    expect(() => parseLesson(serializeLesson(over))).toThrow(/capacity/);
+  });
+
+  it('rejects unsafe links and unsupported rich-text nodes', () => {
+    const unsafe = createLesson('Unsafe link');
+    const segment = createTextSegment('Open');
+    segment.content = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'click',
+              marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }],
+            },
+          ],
+        },
+      ],
+    };
+    unsafe.segments = [segment];
+    expect(() => parseLesson(serializeLesson(unsafe))).toThrow(/link href/);
+
+    const unsupported = createLesson('Unsupported rich text');
+    const rich = createTextSegment('Open');
+    rich.content = { type: 'doc', content: [{ type: 'image', attrs: { src: 'x' } }] };
+    unsupported.segments = [rich];
+    expect(() => parseLesson(serializeLesson(unsupported))).toThrow(/unsupported rich-text node/);
+  });
+
+  it('accepts safe links and round-trips them', () => {
+    const lesson = createLesson('Safe link');
+    const segment = createTextSegment('Open');
+    segment.content = {
+      type: 'doc',
+      content: [
+        {
+          type: 'paragraph',
+          content: [
+            {
+              type: 'text',
+              text: 'lesson',
+              marks: [{ type: 'link', attrs: { href: 'https://example.com/lesson' } }],
+            },
+          ],
+        },
+      ],
+    };
+    lesson.segments = [segment];
+    expect(JSON.stringify(parseLesson(serializeLesson(lesson)))).toBe(JSON.stringify(lesson));
+  });
+
+  it('rejects oversized lesson files before parsing', () => {
+    expect(() => parseLesson('x'.repeat(MAX_LESSON_FILE_BYTES + 1))).toThrow(/too large/);
   });
 });

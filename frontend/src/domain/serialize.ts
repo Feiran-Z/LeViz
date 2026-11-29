@@ -1,8 +1,8 @@
-import { normalizeLessonEngagement } from './engagement';
-import { resolveClassSize } from './lesson';
 import type { Lesson } from './types';
+import { validateLessonDocument } from './validate';
 
 export const SCHEMA_VERSION = 1;
+export const MAX_LESSON_FILE_BYTES = 5 * 1024 * 1024;
 
 export interface LessonFile {
   schemaVersion: number;
@@ -28,6 +28,10 @@ function assert(condition: unknown, message: string): asserts condition {
  * written (classSize, designed engagement) are filled with sensible defaults.
  */
 export function parseLesson(json: string): Lesson {
+  if (json.length > MAX_LESSON_FILE_BYTES) {
+    throw new Error('Invalid lesson file: file is too large.');
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
@@ -41,50 +45,22 @@ export function parseLesson(json: string): Lesson {
     Number(parsed['schemaVersion']) <= SCHEMA_VERSION,
     `schemaVersion ${String(parsed['schemaVersion'])} is newer than this app supports.`,
   );
+  assert(parsed['lesson'] !== undefined, 'missing lesson.');
 
   return normalizeLessonDocument(parsed['lesson']);
 }
 
 /**
  * Validate and normalize one lesson document. Shared by lesson-file and
- * workspace-backup imports.
+ * workspace-backup imports. Every returned document is freshly built from
+ * validated fields; the source object is never trusted after this point.
  */
 export function normalizeLessonDocument(value: unknown): Lesson {
-  assert(isRecord(value), 'missing lesson.');
-  const lesson = value;
-  assert(typeof lesson['id'] === 'string' && lesson['id'].length > 0, 'lesson.id is required.');
-  assert(typeof lesson['title'] === 'string', 'lesson.title is required.');
-  assert(Array.isArray(lesson['segments']), 'lesson.segments must be an array.');
-  assert(Array.isArray(lesson['roster']), 'lesson.roster must be an array.');
-
-  for (const segment of lesson['segments']) {
-    assert(isRecord(segment), 'each segment must be an object.');
-    assert(typeof segment['id'] === 'string', 'segment.id is required.');
-    assert(segment['kind'] === 'text' || segment['kind'] === 'layout', 'segment.kind must be text or layout.');
-    if (segment['kind'] === 'layout') {
-      assert(isRecord(segment['canvas']), 'layout segment requires a canvas.');
-      assert(Array.isArray(segment['canvas']['nodes']), 'canvas.nodes must be an array.');
-    }
+  try {
+    return validateLessonDocument(value);
+  } catch (cause) {
+    throw new Error(
+      `Invalid lesson file: ${cause instanceof Error ? cause.message : 'invalid lesson.'}`,
+    );
   }
-
-  for (const student of lesson['roster']) {
-    assert(isRecord(student), 'each student must be an object.');
-    assert(typeof student['id'] === 'string', 'student.id is required.');
-    assert(typeof student['name'] === 'string', 'student.name is required.');
-  }
-
-  const rawClassSize = lesson['classSize'];
-  assert(
-    rawClassSize === undefined || (typeof rawClassSize === 'number' && Number.isFinite(rawClassSize)),
-    'lesson.classSize must be a number.',
-  );
-  // Older exports predate classSize; infer it from the roster or use the default.
-  lesson['classSize'] = resolveClassSize(rawClassSize, lesson['roster'].length);
-
-  // Older exports have no class link; a malformed value means no link.
-  const rawClassId = lesson['classId'];
-  lesson['classId'] = typeof rawClassId === 'string' && rawClassId.length > 0 ? rawClassId : null;
-
-  // Fill designed engagement for documents written before it existed.
-  return normalizeLessonEngagement(lesson as unknown as Lesson);
 }

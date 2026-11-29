@@ -3,6 +3,7 @@ import { EditorContent, useEditor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import { emptyRichTextDoc } from '../../domain/lesson';
+import { isSafeLinkHref } from '../../domain/links';
 import type { RichTextDoc, TextSegment } from '../../domain/types';
 import { useLessonStore } from '../../stores/lessonStore';
 import { Icon } from '../ui/Icons';
@@ -20,6 +21,7 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const [focused, setFocused] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkHref, setLinkHref] = useState('');
+  const [linkError, setLinkError] = useState<string | null>(null);
 
   const pending = useRef<RichTextDoc | null>(null);
   const lastCommitted = useRef<RichTextDoc | null | undefined>(undefined);
@@ -47,7 +49,12 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
         strike: false,
         underline: false,
         heading: { levels: [1, 2, 3] },
-        link: { openOnClick: false, autolink: true, linkOnPaste: true },
+        link: {
+          openOnClick: false,
+          autolink: true,
+          linkOnPaste: true,
+          isAllowedUri: (url: string) => isSafeLinkHref(url),
+        },
       }),
       Placeholder.configure({
         placeholder: 'Write the lesson text…',
@@ -93,6 +100,7 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const openLinkEditor = () => {
     if (!editor) return;
     setLinkHref((editor.getAttributes('link')['href'] as string | undefined) ?? '');
+    setLinkError(null);
     setLinkOpen(true);
   };
 
@@ -101,8 +109,14 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
     const raw = linkHref.trim();
     if (!raw) {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
+      setLinkError(null);
     } else {
       const href = /^[a-zA-Z][\w+.-]*:/.test(raw) ? raw : `https://${raw}`;
+      if (!isSafeLinkHref(href)) {
+        setLinkError('Use an http, https, or mailto link.');
+        return;
+      }
+      setLinkError(null);
       editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
     }
     setLinkOpen(false);
@@ -217,7 +231,10 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
                         value={linkHref}
                         placeholder="https://…"
                         autoFocus
-                        onChange={(event) => setLinkHref(event.target.value)}
+                        onChange={(event) => {
+                          setLinkHref(event.target.value);
+                          setLinkError(null);
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
                             event.preventDefault();
@@ -230,7 +247,15 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
                         Apply
                       </button>
                     </div>
-                    <p className="mt-1.5 text-[11px] text-secondary">Leave empty to remove the link.</p>
+                    {linkError ? (
+                      <p className="mt-1.5 text-[11px] text-danger" role="alert">
+                        {linkError}
+                      </p>
+                    ) : (
+                      <p className="mt-1.5 text-[11px] text-secondary">
+                        Leave empty to remove the link. Only http, https, and mailto are allowed.
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

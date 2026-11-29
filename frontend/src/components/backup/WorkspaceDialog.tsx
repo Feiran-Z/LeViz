@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  MAX_WORKSPACE_FILE_BYTES,
   parseWorkspace,
   serializeWorkspace,
   type WorkspaceBackup,
@@ -133,8 +134,16 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
   };
 
   const handleRestoreFile = async (file: File) => {
-    setBusy(true);
     setError(null);
+    if (file.size > MAX_WORKSPACE_FILE_BYTES) {
+      setError(
+        `Workspace backups are limited to ${Math.floor(
+          MAX_WORKSPACE_FILE_BYTES / (1024 * 1024),
+        )} MB.`,
+      );
+      return;
+    }
+    setBusy(true);
     setPending(null);
     try {
       const backup = parseWorkspace(await readFileAsText(file));
