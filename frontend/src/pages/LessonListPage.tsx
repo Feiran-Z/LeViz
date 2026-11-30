@@ -290,16 +290,15 @@ export function LessonListPage() {
                         {summary.title || 'Untitled lesson'}
                       </Link>
                       <div className="flex shrink-0 items-center gap-0.5">
-                        <Link
-                          to={`/lessons/${summary.id}/teach`}
-                          className="btn btn-secondary btn-sm px-2"
-                          aria-label={`Teach ${summary.title || 'Untitled lesson'}`}
-                          title="Teach this lesson"
-                        >
-                          <Icon name="play" size={13} />
-                          <span className="hidden sm:inline">Teach</span>
-                        </Link>
                         <div className="flex items-center opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                          <Link
+                            to={`/lessons/${summary.id}/teach`}
+                            className="icon-btn"
+                            aria-label={`Teach ${summary.title || 'Untitled lesson'}`}
+                            title="Teach this lesson"
+                          >
+                            <Icon name="play" size={14} />
+                          </Link>
                           <button
                             type="button"
                             className="icon-btn"
