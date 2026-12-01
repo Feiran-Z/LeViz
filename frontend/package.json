@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "check:bundle": "node scripts/check-bundle-budget.mjs",
     "preview": "vite preview --base /LeViz/",
     "test": "vitest run",
     "test:watch": "vitest",
