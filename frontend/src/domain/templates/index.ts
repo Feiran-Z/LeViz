@@ -64,6 +64,14 @@ function circleOfChairs(centerX: number, centerY: number, radius: number, count:
 
 export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
   {
+    id: 'custom',
+    name: 'Blank canvas',
+    description: 'Start from nothing and arrange the room freely.',
+    canvasWidth: CANVAS_WIDTH,
+    canvasHeight: CANVAS_HEIGHT,
+    buildNodes: () => [],
+  },
+  {
     id: 'harkness',
     name: 'Harkness discussion',
     description: 'One circle of chairs sized to your class, with the teacher outside the circle.',
@@ -166,14 +174,6 @@ export const LAYOUT_TEMPLATES: LayoutTemplate[] = [
         spec('teacher', 466, 320, 'Teacher'),
       ];
     },
-  },
-  {
-    id: 'custom',
-    name: 'Blank canvas',
-    description: 'Start from nothing and arrange the room freely.',
-    canvasWidth: CANVAS_WIDTH,
-    canvasHeight: CANVAS_HEIGHT,
-    buildNodes: () => [],
   },
 ];
 
