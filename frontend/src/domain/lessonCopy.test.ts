@@ -26,6 +26,7 @@ function sourceLesson(): Lesson {
       capacity: 2,
       assignedStudentIds: [lesson.roster[0]!.id],
       note: { title: 'Group A', body: 'Prompt' },
+      engagement: { cognitive: 'high', behavioral: 'medium', affective: 'low' },
     }),
   ];
   lesson.segments = [text, layout];
@@ -53,6 +54,16 @@ describe('newLessonFrom', () => {
     expect(copyLayout.canvas.nodes[0]!.assignedStudentIds).toEqual([]);
     expect(copyLayout.instructions).toBe('Discuss the prompt.');
     expect(copyLayout.canvas.nodes[0]!.note).toEqual({ title: 'Group A', body: 'Prompt' });
+    expect(copyLayout.canvas.nodes[0]!.x).toBe(10);
+    expect(copyLayout.canvas.nodes[0]!.y).toBe(20);
+    expect(copyLayout.canvas.nodes[0]!.engagement).toEqual({
+      cognitive: 'high',
+      behavioral: 'medium',
+      affective: 'low',
+    });
+    const copyText = copy.segments.find((segment) => segment.kind === 'text');
+    if (!copyText || copyText.kind !== 'text') throw new Error('missing copy text');
+    expect(copyText.content?.content?.[0]?.content?.[0]?.text).toBe('Hello');
     expect(copy.segments.map((segment) => segment.id)).toEqual(
       source.segments.map((segment) => segment.id),
     );
@@ -74,11 +85,16 @@ describe('newLessonFrom', () => {
 
   it('does not mutate the source and falls back for an empty title', () => {
     const source = sourceLesson();
+    const before = JSON.stringify(source);
     const copy = newLessonFrom(source, { title: '   ', includeRoster: true });
     expect(copy.title).toBe('Original (copy)');
     copy.roster.push(createStudent('Grace'));
     copy.segments[0]!.title = 'Changed';
+    const copyLayout = copy.segments.find((segment) => segment.kind === 'layout');
+    if (!copyLayout || copyLayout.kind !== 'layout') throw new Error('missing copy layout');
+    copyLayout.canvas.nodes[0]!.note!.body = 'Changed';
     expect(source.roster).toHaveLength(1);
     expect(source.segments[0]!.title).toBe('Opening');
+    expect(JSON.stringify(source)).toBe(before);
   });
 });

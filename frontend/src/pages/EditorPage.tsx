@@ -222,8 +222,11 @@ export function EditorPage() {
   };
 
   const createFromSource = async (choice: NewFromLessonChoice) => {
-    if (!newFromSource) return;
-    const copy = await createFromDocument(newFromSource, choice);
+    // Read again at create time: the dialog snapshot may predate a debounced
+    // text commit that landed while the dialog was open.
+    const source = currentLessonDocument() ?? newFromSource;
+    if (!source) return;
+    const copy = await createFromDocument(source, choice);
     notify(`Created “${copy.title}”.`, 'success');
     setNewFromSource(null);
     navigate(`/lessons/${copy.id}`);

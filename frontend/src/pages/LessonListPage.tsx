@@ -327,7 +327,7 @@ export function LessonListPage() {
                             type="button"
                             className="icon-btn"
                             title="New from this lesson"
-                            aria-label={`New from “${summary.title}”`}
+                            aria-label={`New from “${summary.title || 'Untitled lesson'}”`}
                             onClick={() => void handleNewFrom(summary)}
                           >
                             <Icon name="plus" size={14} />

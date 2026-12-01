@@ -39,11 +39,11 @@ export function NewFromLessonDialog({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCancel();
+      if (event.key === 'Escape' && !busy) onCancel();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onCancel]);
+  }, [open, onCancel, busy]);
 
   if (!open) return null;
 
@@ -74,7 +74,11 @@ export function NewFromLessonDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="presentation">
-      <div className="absolute inset-0 bg-black/25" onClick={onCancel} aria-hidden="true" />
+      <div
+        className="absolute inset-0 bg-black/25"
+        onClick={busy ? undefined : onCancel}
+        aria-hidden="true"
+      />
       <form
         role="dialog"
         aria-modal="true"
@@ -86,7 +90,13 @@ export function NewFromLessonDialog({
           <h2 id="new-from-dialog-title" className="text-lg font-semibold">
             New lesson from “{sourceTitle}”
           </h2>
-          <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close dialog">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onCancel}
+            aria-label="Close dialog"
+            disabled={busy}
+          >
             <Icon name="x" />
           </button>
         </div>
@@ -102,6 +112,9 @@ export function NewFromLessonDialog({
           className="input"
           value={title}
           autoFocus
+          required
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'new-from-error' : undefined}
           onChange={(event) => {
             setTitle(event.target.value);
             setError(null);
@@ -119,12 +132,12 @@ export function NewFromLessonDialog({
           </label>
         ) : null}
         {error ? (
-          <p className="mt-2 text-xs text-danger" role="alert">
+          <p id="new-from-error" className="mt-2 text-xs text-danger" role="alert">
             {error}
           </p>
         ) : null}
         <div className="mt-5 flex justify-end gap-2">
-          <button type="button" className="btn btn-secondary" onClick={onCancel}>
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
             Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={busy}>
