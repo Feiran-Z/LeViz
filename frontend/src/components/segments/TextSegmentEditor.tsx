@@ -150,6 +150,10 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
       setLinkError('Enter a URL, or use Remove.');
       return;
     }
+    if (editor.state.selection.empty && !editor.isActive('link')) {
+      setLinkError('Select text first.');
+      return;
+    }
     const href = /^[a-zA-Z][\w+.-]*:/.test(raw) ? raw : `https://${raw}`;
     if (!isSafeLinkHref(href)) {
       setLinkError('Use an http, https, or mailto link.');
@@ -196,12 +200,22 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
     }
     if (key === 'v' && event.shiftKey) {
       event.preventDefault();
-      navigator.clipboard
-        .readText()
+      const fail = () => notify("Couldn't read the clipboard; use normal paste.", 'error');
+      let read: Promise<string> | undefined;
+      try {
+        read = navigator.clipboard?.readText();
+      } catch {
+        read = undefined;
+      }
+      if (!read) {
+        fail();
+        return;
+      }
+      read
         .then((value) => {
           editor.chain().focus().insertContent(plainTextToHtml(value)).run();
         })
-        .catch(() => notify("Couldn't read the clipboard; use normal paste.", 'error'));
+        .catch(fail);
       return;
     }
     if (key === 'z') {
