@@ -6,6 +6,12 @@ import {
 import { isSafeLinkHref } from './links';
 import { resolveClassSize } from './lesson';
 import {
+  RICH_TEXT_HEADING_LEVELS,
+  RICH_TEXT_INLINE_NODES,
+  RICH_TEXT_MARKS,
+  RICH_TEXT_TOP_LEVEL_BLOCKS,
+} from './richText';
+import {
   ACTIVITY_TYPES,
   NODE_TYPE_INFO,
   NODE_TYPES,
@@ -151,6 +157,10 @@ function assertMarks(value: unknown, label: string): RichTextNode['marks'] {
   return value.map((mark, index) => {
     assert(isRecord(mark), `${label}[${index}] must be an object.`);
     const type = mark['type'];
+    assert(
+      typeof type === 'string' && RICH_TEXT_MARKS.includes(type),
+      `${label}[${index}] uses unsupported mark “${String(type)}”.`,
+    );
     if (type === 'bold' || type === 'italic') return { type };
     if (type === 'link') {
       const attrs = mark['attrs'];
@@ -170,6 +180,10 @@ function assertInlineNode(value: unknown, label: string, depth: number): RichTex
   assert(depth <= MAX_RICH_TEXT_DEPTH, `${label} is nested too deeply.`);
   assert(isRecord(value), `${label} must be an object.`);
   const type = value['type'];
+  assert(
+    typeof type === 'string' && RICH_TEXT_INLINE_NODES.includes(type),
+    `${label} must be a text or hardBreak node.`,
+  );
   if (type === 'text') {
     assert(value['content'] === undefined, `${label}.text must not have content.`);
     const text = assertString(value['text'], `${label}.text`);
@@ -214,6 +228,10 @@ function assertBlockNode(value: unknown, label: string, depth: number): RichText
   assert(depth <= MAX_RICH_TEXT_DEPTH, `${label} is nested too deeply.`);
   assert(isRecord(value), `${label} must be an object.`);
   const type = value['type'];
+  assert(
+    typeof type === 'string' && RICH_TEXT_TOP_LEVEL_BLOCKS.includes(type),
+    `${label} uses unsupported rich-text node “${String(type)}”.`,
+  );
 
   if (type === 'paragraph') {
     const content = inlineContent(value['content'], `${label}.content`, depth);
@@ -224,7 +242,10 @@ function assertBlockNode(value: unknown, label: string, depth: number): RichText
     const attrs = value['attrs'];
     assert(isRecord(attrs), `${label}.attrs must be an object.`);
     const level = attrs['level'];
-    assert(level === 1 || level === 2 || level === 3, `${label}.attrs.level must be 1, 2, or 3.`);
+    assert(
+      typeof level === 'number' && RICH_TEXT_HEADING_LEVELS.includes(level),
+      `${label}.attrs.level must be 1, 2, or 3.`,
+    );
     const content = inlineContent(value['content'], `${label}.content`, depth);
     return content === undefined
       ? { type: 'heading', attrs: { level } }

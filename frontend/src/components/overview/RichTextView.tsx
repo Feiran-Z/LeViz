@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { safeLinkHref } from '../../domain/links';
+import { RICH_TEXT_HEADING_LEVELS } from '../../domain/richText';
 import type { RichTextDoc, RichTextNode } from '../../domain/types';
 
 function hasText(node: RichTextNode): boolean {
@@ -35,7 +36,11 @@ function renderNodes(nodes: RichTextNode[] | undefined, keyPrefix: string): Reac
         return <p key={key}>{renderNodes(node.content, key)}</p>;
       case 'heading': {
         const level = node.attrs?.['level'];
-        const Tag = level === 1 ? 'h1' : level === 3 ? 'h3' : 'h2';
+        const Tag = (
+          typeof level === 'number' && RICH_TEXT_HEADING_LEVELS.includes(level)
+            ? `h${level}`
+            : 'h2'
+        ) as 'h1' | 'h2' | 'h3';
         return <Tag key={key}>{renderNodes(node.content, key)}</Tag>;
       }
       case 'bulletList':
