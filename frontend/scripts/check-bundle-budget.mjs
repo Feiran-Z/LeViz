@@ -1,10 +1,12 @@
 import { readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
 const GZIP_BUDGET = 250 * 1024; // Post-split initial closure; do not raise to pass.
 const RAW_BUDGET = 800 * 1024;
-const MANIFEST = join(process.cwd(), 'dist', '.vite', 'manifest.json');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const MANIFEST = join(ROOT, 'dist', '.vite', 'manifest.json');
 const FORBIDDEN = [
   'src/pages/EditorPage.tsx',
   'src/pages/TeachPage.tsx',
@@ -26,17 +28,19 @@ try {
 const entryKey = Object.keys(manifest).find((key) => manifest[key].isEntry);
 if (!entryKey) fail('manifest has no entry chunk.');
 
-const initialFiles = new Set();
-const seen = new Set();
-function collectStatic(key) {
-  if (seen.has(key)) return;
-  seen.add(key);
+function collectStaticFiles(key, files, visited) {
+  if (visited.has(key)) return;
+  visited.add(key);
   const chunk = manifest[key];
   if (!chunk?.file) fail(`manifest chunk “${key}” is missing its file.`);
-  initialFiles.add(chunk.file);
-  for (const dependency of chunk.imports ?? []) collectStatic(dependency);
+  files.add(chunk.file);
+  for (const dependency of chunk.imports ?? []) {
+    collectStaticFiles(dependency, files, visited);
+  }
 }
-collectStatic(entryKey);
+
+const initialFiles = new Set();
+collectStaticFiles(entryKey, initialFiles, new Set());
 
 for (const suffix of FORBIDDEN) {
   const key = Object.keys(manifest).find((candidate) => candidate.endsWith(suffix));
@@ -53,18 +57,22 @@ for (const suffix of FORBIDDEN) {
 let raw = 0;
 let gzip = 0;
 for (const file of initialFiles) {
-  const path = join(process.cwd(), 'dist', file);
+  const path = join(ROOT, 'dist', file);
   raw += statSync(path).size;
   gzip += gzipSync(readFileSync(path)).length;
 }
 
-const lazyFiles = Object.values(manifest)
-  .filter((chunk) => chunk.isDynamicEntry)
-  .map((chunk) => chunk.file);
+// Everything a dynamic route needs beyond what the landing already loaded.
+const routeFiles = new Set();
+const routeVisited = new Set();
+for (const [key, chunk] of Object.entries(manifest)) {
+  if (chunk.isDynamicEntry) collectStaticFiles(key, routeFiles, routeVisited);
+}
+const additionalRouteFiles = [...routeFiles].filter((file) => !initialFiles.has(file));
 let lazyGzip = 0;
 let largest = { file: '', bytes: 0 };
-for (const file of lazyFiles) {
-  const path = join(process.cwd(), 'dist', file);
+for (const file of additionalRouteFiles) {
+  const path = join(ROOT, 'dist', file);
   const bytes = gzipSync(readFileSync(path)).length;
   lazyGzip += bytes;
   if (bytes > largest.bytes) largest = { file, bytes };
@@ -74,7 +82,7 @@ console.log(
   `Initial JS: ${(raw / 1024).toFixed(1)} KiB raw / ${(gzip / 1024).toFixed(1)} KiB gzip`,
 );
 console.log(
-  `Lazy JS: ${(lazyGzip / 1024).toFixed(1)} KiB gzip across ${lazyFiles.length} chunks; largest ${largest.file || 'none'} ${(largest.bytes / 1024).toFixed(1)} KiB`,
+  `Route JS beyond initial: ${(lazyGzip / 1024).toFixed(1)} KiB gzip across ${additionalRouteFiles.length} chunks; largest ${largest.file || 'none'} ${(largest.bytes / 1024).toFixed(1)} KiB`,
 );
 
 if (gzip > GZIP_BUDGET) fail(`initial gzip ${gzip} B exceeds ${GZIP_BUDGET} B.`);
