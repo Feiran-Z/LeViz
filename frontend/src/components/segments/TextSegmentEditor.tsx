@@ -4,6 +4,7 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import { emptyRichTextDoc } from '../../domain/lesson';
 import { isSafeLinkHref } from '../../domain/links';
+import { RICH_TEXT_HEADING_LEVELS, richTextStats } from '../../domain/richText';
 import type { RichTextDoc, TextSegment } from '../../domain/types';
 import { redoLesson, undoLesson } from '../../hooks/useUndoRedo';
 import { useLessonStore } from '../../stores/lessonStore';
@@ -19,7 +20,6 @@ const COMMIT_DELAY_MS = 350;
  */
 export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const updateSegment = useLessonStore((state) => state.updateSegment);
-  const [focused, setFocused] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkHref, setLinkHref] = useState('');
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -55,7 +55,7 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
         strike: false,
         underline: false,
         undoRedo: false,
-        heading: { levels: [1, 2, 3] },
+        heading: { levels: [...RICH_TEXT_HEADING_LEVELS] as Array<1 | 2 | 3> },
         link: {
           openOnClick: false,
           autolink: true,
@@ -180,18 +180,20 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const ToolButton = ({
     active,
     label,
+    shortcut,
     onClick,
     children,
   }: {
     active?: boolean;
     label: string;
+    shortcut?: string;
     onClick: () => void;
     children: ReactNode;
   }) => (
     <button
       type="button"
-      className={`icon-btn ${active ? 'btn-active text-primary' : ''}`}
-      title={label}
+      className={`icon-btn h-8 w-8 ${active ? 'btn-active text-primary' : ''}`}
+      title={shortcut ? `${label} (${shortcut})` : label}
       aria-label={label}
       aria-pressed={active}
       onMouseDown={(event) => event.preventDefault()}
@@ -201,124 +203,143 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
     </button>
   );
 
+  const stats = richTextStats(segment.content);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <SegmentHeader segment={segment} />
       <EngagementBar segment={segment} />
-      <div className="min-h-0 flex-1 overflow-y-auto bg-page">
-        <div className="mx-auto w-full max-w-3xl px-6 py-8">
-          <div
-            className="card overflow-hidden bg-page"
-            onKeyDown={onEditorKeyDown}
-            onFocus={() => setFocused(true)}
-            onBlur={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                setFocused(false);
-                setLinkOpen(false);
-                flush();
-              }
-            }}
+      <div className="border-b border-default bg-surface">
+        <div
+          className="mx-auto flex w-full max-w-3xl items-center gap-0.5 px-6 py-1.5"
+          role="group"
+          aria-label="Text formatting"
+        >
+          <ToolButton
+            label="Bold"
+            shortcut="⌘B"
+            active={editor.isActive('bold')}
+            onClick={() => editor.chain().focus().toggleBold().run()}
           >
-            <div
-              className={`flex items-center gap-0.5 border-b border-default px-2 transition-opacity ${
-                focused ? 'opacity-100' : 'pointer-events-none opacity-0'
-              }`}
-              aria-hidden={!focused}
+            <Icon name="bold" size={15} />
+          </ToolButton>
+          <ToolButton
+            label="Italic"
+            shortcut="⌘I"
+            active={editor.isActive('italic')}
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+          >
+            <Icon name="italic" size={15} />
+          </ToolButton>
+          <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
+          <ToolButton
+            label="Heading 1"
+            shortcut="⌘⌥1"
+            active={editor.isActive('heading', { level: 1 })}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+          >
+            <span className="text-xs font-semibold">H1</span>
+          </ToolButton>
+          <ToolButton
+            label="Heading 2"
+            shortcut="⌘⌥2"
+            active={editor.isActive('heading', { level: 2 })}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+          >
+            <span className="text-xs font-semibold">H2</span>
+          </ToolButton>
+          <ToolButton
+            label="Heading 3"
+            shortcut="⌘⌥3"
+            active={editor.isActive('heading', { level: 3 })}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+          >
+            <span className="text-xs font-semibold">H3</span>
+          </ToolButton>
+          <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
+          <ToolButton
+            label="Bullet list"
+            active={editor.isActive('bulletList')}
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+          >
+            <Icon name="list" size={15} />
+          </ToolButton>
+          <ToolButton
+            label="Numbered list"
+            active={editor.isActive('orderedList')}
+            onClick={() => editor.chain().focus().toggleOrderedList().run()}
+          >
+            <Icon name="list-ordered" size={15} />
+          </ToolButton>
+          <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
+          <div className="relative">
+            <ToolButton
+              label="Link"
+              shortcut="⌘K"
+              active={editor.isActive('link')}
+              onClick={openLinkEditor}
             >
-              <div className="relative flex items-center gap-0.5">
-                <ToolButton
-                  label="Bold"
-                  active={editor.isActive('bold')}
-                  onClick={() => editor.chain().focus().toggleBold().run()}
-                >
-                  <Icon name="bold" size={15} />
-                </ToolButton>
-                <ToolButton
-                  label="Italic"
-                  active={editor.isActive('italic')}
-                  onClick={() => editor.chain().focus().toggleItalic().run()}
-                >
-                  <Icon name="italic" size={15} />
-                </ToolButton>
-                <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
-                <ToolButton
-                  label="Heading 2"
-                  active={editor.isActive('heading', { level: 2 })}
-                  onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-                >
-                  <span className="text-xs font-semibold">H2</span>
-                </ToolButton>
-                <ToolButton
-                  label="Heading 3"
-                  active={editor.isActive('heading', { level: 3 })}
-                  onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
-                >
-                  <span className="text-xs font-semibold">H3</span>
-                </ToolButton>
-                <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
-                <ToolButton
-                  label="Bullet list"
-                  active={editor.isActive('bulletList')}
-                  onClick={() => editor.chain().focus().toggleBulletList().run()}
-                >
-                  <Icon name="list" size={15} />
-                </ToolButton>
-                <ToolButton
-                  label="Numbered list"
-                  active={editor.isActive('orderedList')}
-                  onClick={() => editor.chain().focus().toggleOrderedList().run()}
-                >
-                  <Icon name="list-ordered" size={15} />
-                </ToolButton>
-                <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
-                <ToolButton label="Link" active={editor.isActive('link')} onClick={openLinkEditor}>
-                  <Icon name="link" size={15} />
-                </ToolButton>
+              <Icon name="link" size={15} />
+            </ToolButton>
 
-                {linkOpen && (
-                  <div className="absolute left-0 top-9 z-20 w-72 rounded-md border border-default bg-elevated p-2 shadow-lg">
-                    <label className="label" htmlFor="link-url">
-                      Link URL
-                    </label>
-                    <div className="flex gap-1.5">
-                      <input
-                        id="link-url"
-                        className="input h-8"
-                        value={linkHref}
-                        placeholder="https://…"
-                        autoFocus
-                        onChange={(event) => {
-                          setLinkHref(event.target.value);
-                          setLinkError(null);
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            applyLink();
-                          }
-                          if (event.key === 'Escape') setLinkOpen(false);
-                        }}
-                      />
-                      <button type="button" className="btn btn-primary btn-sm" onClick={applyLink}>
-                        Apply
-                      </button>
-                    </div>
-                    {linkError ? (
-                      <p className="mt-1.5 text-[11px] text-danger" role="alert">
-                        {linkError}
-                      </p>
-                    ) : (
-                      <p className="mt-1.5 text-[11px] text-secondary">
-                        Leave empty to remove the link. Only http, https, and mailto are allowed.
-                      </p>
-                    )}
-                  </div>
+            {linkOpen && (
+              <div className="absolute left-0 top-9 z-20 w-72 rounded-md border border-default bg-elevated p-2 shadow-lg">
+                <label className="label" htmlFor="link-url">
+                  Link URL
+                </label>
+                <div className="flex gap-1.5">
+                  <input
+                    id="link-url"
+                    className="input h-8"
+                    value={linkHref}
+                    placeholder="https://…"
+                    autoFocus
+                    onChange={(event) => {
+                      setLinkHref(event.target.value);
+                      setLinkError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        applyLink();
+                      }
+                      if (event.key === 'Escape') setLinkOpen(false);
+                    }}
+                  />
+                  <button type="button" className="btn btn-primary btn-sm" onClick={applyLink}>
+                    Apply
+                  </button>
+                </div>
+                {linkError ? (
+                  <p className="mt-1.5 text-[11px] text-danger" role="alert">
+                    {linkError}
+                  </p>
+                ) : (
+                  <p className="mt-1.5 text-[11px] text-secondary">
+                    Leave empty to remove the link. Only http, https, and mailto are allowed.
+                  </p>
                 )}
               </div>
+            )}
+          </div>
+          <span
+            className="ml-auto pr-1 text-[11px] tabular text-secondary"
+            title="Estimated at 200 words per minute"
+          >
+            {stats.words === 0 ? 'Empty' : `${stats.words} words · ~${stats.minutes} min read`}
+          </span>
+        </div>
+      </div>
 
-              <div className="ml-auto pr-1 text-[11px] text-secondary">Lesson text · Merriweather</div>
-            </div>
-
+      <div
+        className="min-h-0 flex-1 overflow-y-auto bg-page"
+        onKeyDown={onEditorKeyDown}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) flush();
+        }}
+      >
+        <div className="mx-auto w-full max-w-3xl px-6 py-8">
+          <div className="card overflow-hidden bg-page">
             <EditorContent editor={editor} />
           </div>
 
