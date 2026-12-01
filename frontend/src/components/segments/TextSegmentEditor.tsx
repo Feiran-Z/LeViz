@@ -4,10 +4,15 @@ import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import { emptyRichTextDoc } from '../../domain/lesson';
 import { isSafeLinkHref } from '../../domain/links';
-import { RICH_TEXT_HEADING_LEVELS, richTextStats } from '../../domain/richText';
+import {
+  RICH_TEXT_HEADING_LEVELS,
+  plainTextToHtml,
+  richTextStats,
+} from '../../domain/richText';
 import type { RichTextDoc, TextSegment } from '../../domain/types';
 import { redoLesson, undoLesson } from '../../hooks/useUndoRedo';
 import { useLessonStore } from '../../stores/lessonStore';
+import { useUiStore } from '../../stores/uiStore';
 import { Icon } from '../ui/Icons';
 import { EngagementBar } from '../engagement/EngagementBar';
 import { SegmentHeader } from './SegmentHeader';
@@ -20,6 +25,7 @@ const COMMIT_DELAY_MS = 350;
  */
 export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const updateSegment = useLessonStore((state) => state.updateSegment);
+  const notify = useUiStore((state) => state.notify);
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkHref, setLinkHref] = useState('');
   const [linkError, setLinkError] = useState<string | null>(null);
@@ -188,6 +194,16 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
       openLinkEditor();
       return;
     }
+    if (key === 'v' && event.shiftKey) {
+      event.preventDefault();
+      navigator.clipboard
+        .readText()
+        .then((value) => {
+          editor.chain().focus().insertContent(plainTextToHtml(value)).run();
+        })
+        .catch(() => notify("Couldn't read the clipboard; use normal paste.", 'error'));
+      return;
+    }
     if (key === 'z') {
       event.preventDefault();
       event.stopPropagation();
@@ -210,19 +226,21 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
     active,
     label,
     shortcut,
+    description,
     onClick,
     children,
   }: {
     active?: boolean;
     label: string;
     shortcut?: string;
+    description?: string;
     onClick: () => void;
     children: ReactNode;
   }) => (
     <button
       type="button"
       className={`icon-btn h-8 w-8 ${active ? 'btn-active text-primary' : ''}`}
-      title={shortcut ? `${label} (${shortcut})` : label}
+      title={description ?? (shortcut ? `${label} (${shortcut})` : label)}
       aria-label={label}
       aria-pressed={active}
       onMouseDown={(event) => event.preventDefault()}
@@ -390,6 +408,14 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
               </div>
             )}
           </div>
+          <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
+          <ToolButton
+            label="Clear formatting"
+            description="Clear formatting (removes bold, italic, links, headings, and lists)"
+            onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}
+          >
+            <span className="text-[11px] font-semibold">Clear</span>
+          </ToolButton>
           <span
             className="ml-auto pr-1 text-[11px] tabular text-secondary"
             title="Estimated at 200 words per minute"
