@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { EditorContent, useEditor, type JSONContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
 import { emptyRichTextDoc } from '../../domain/lesson';
 import { isSafeLinkHref } from '../../domain/links';
 import type { RichTextDoc, TextSegment } from '../../domain/types';
+import { redoLesson, undoLesson } from '../../hooks/useUndoRedo';
 import { useLessonStore } from '../../stores/lessonStore';
 import { Icon } from '../ui/Icons';
 import { EngagementBar } from '../engagement/EngagementBar';
@@ -37,6 +38,11 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const flushRef = useRef(flush);
   flushRef.current = flush;
 
+  const cancelPending = () => {
+    if (timer.current) window.clearTimeout(timer.current);
+    pending.current = null;
+  };
+
   const editor = useEditor({
     immediatelyRender: true,
     shouldRerenderOnTransaction: true,
@@ -48,6 +54,7 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
         horizontalRule: false,
         strike: false,
         underline: false,
+        undoRedo: false,
         heading: { levels: [1, 2, 3] },
         link: {
           openOnClick: false,
@@ -84,18 +91,43 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
     [],
   );
 
-  // Reflect external changes (undo/redo) into the editor without clobbering typing.
+  const applyContent = (content: RichTextDoc | null) => {
+    if (!editor) return;
+    const target = content ?? emptyRichTextDoc();
+    if (JSON.stringify(editor.getJSON()) === JSON.stringify(target)) {
+      lastCommitted.current = content;
+      return;
+    }
+    // An external change supersedes any debounced local commit.
+    cancelPending();
+    const { from, to } = editor.state.selection;
+    editor.commands.setContent(target as unknown as JSONContent, { emitUpdate: false });
+    // The editor now shows this content; remember it so a later undo/redo that
+    // returns to it is not mistaken for an already-applied self-commit.
+    lastCommitted.current = content;
+    const size = editor.state.doc.content.size;
+    if (size >= 2) {
+      const clamp = (position: number) => Math.min(Math.max(1, position), size - 1);
+      editor.commands.setTextSelection({ from: clamp(from), to: clamp(to) });
+    }
+  };
+
+  // Reflect document changes (undo/redo) into the editor without clobbering
+  // typing. Subscribe to the store rather than the content prop: React can
+  // batch a flush and its undo back to the same prop reference, which would
+  // leave the editor showing the discarded text.
   useEffect(() => {
     if (!editor) return;
-    const incoming = segment.content;
-    if (lastCommitted.current === incoming) return;
-    const currentJson = editor.getJSON();
-    if (JSON.stringify(currentJson) !== JSON.stringify(incoming)) {
-      editor.commands.setContent((incoming ?? emptyRichTextDoc()) as unknown as JSONContent, {
-        emitUpdate: false,
-      });
-    }
-  }, [editor, segment.content]);
+    const syncFromStore = () => {
+      const lesson = useLessonStore.getState().lesson;
+      const current = lesson?.segments.find((candidate) => candidate.id === segment.id);
+      const content = current?.kind === 'text' ? current.content : null;
+      if (lastCommitted.current === content) return;
+      applyContent(content);
+    };
+    syncFromStore();
+    return useLessonStore.subscribe(syncFromStore);
+  }, [editor, segment.id]);
 
   const openLinkEditor = () => {
     if (!editor) return;
@@ -120,6 +152,29 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
       editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
     }
     setLinkOpen(false);
+  };
+
+  const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (!(event.metaKey || event.ctrlKey)) return;
+    if (event.target instanceof HTMLInputElement) return;
+    const key = event.key.toLowerCase();
+    if (key === 'z') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.shiftKey) {
+        if (!pending.current) redoLesson();
+      } else {
+        flush();
+        undoLesson();
+      }
+      return;
+    }
+    if (key === 'y') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!pending.current) redoLesson();
+    }
   };
 
   const ToolButton = ({
@@ -154,6 +209,7 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
         <div className="mx-auto w-full max-w-3xl px-6 py-8">
           <div
             className="card overflow-hidden bg-page"
+            onKeyDown={onEditorKeyDown}
             onFocus={() => setFocused(true)}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
