@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  NewFromLessonDialog,
+  type NewFromLessonChoice,
+} from '../components/library/NewFromLessonDialog';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Icon } from '../components/ui/Icons';
 import { SaveFailureBanner } from '../components/layout/SaveFailureBanner';
@@ -13,7 +17,7 @@ import { TextSegmentEditor } from '../components/segments/TextSegmentEditor';
 import { LAYOUT_TEMPLATES } from '../domain/templates';
 import { TEXT_TEMPLATES } from '../domain/textTemplates';
 import type { Lesson } from '../domain/types';
-import { lessonTotalMinutes, useLessonStore } from '../stores/lessonStore';
+import { currentLessonDocument, lessonTotalMinutes, useLessonStore } from '../stores/lessonStore';
 import { openLesson } from '../stores/lessonSession';
 import { useLessonDocument } from '../hooks/useLessonDocument';
 import { useLibraryStore } from '../stores/libraryStore';
@@ -140,6 +144,7 @@ export function EditorPage() {
   const pendingSave = useLessonStore((state) => state.pendingSave);
   const removeNode = useLessonStore((state) => state.removeNode);
   const removeLesson = useLibraryStore((state) => state.remove);
+  const createFromDocument = useLibraryStore((state) => state.newFromDocument);
   const notify = useUiStore((state) => state.notify);
 
   const activeSegmentId = useUiStore((state) => state.activeSegmentId);
@@ -150,6 +155,7 @@ export function EditorPage() {
   const toggleRightPanel = useUiStore((state) => state.toggleRightPanel);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [newFromSource, setNewFromSource] = useState<Lesson | null>(null);
 
   useUndoRedoHotkeys();
   useLessonDocument(lessonId, { saveOnClose: true });
@@ -210,6 +216,19 @@ export function EditorPage() {
     }
   };
 
+  const handleRequestNewFrom = () => {
+    const source = currentLessonDocument();
+    if (source) setNewFromSource(source);
+  };
+
+  const createFromSource = async (choice: NewFromLessonChoice) => {
+    if (!newFromSource) return;
+    const copy = await createFromDocument(newFromSource, choice);
+    notify(`Created “${copy.title}”.`, 'success');
+    setNewFromSource(null);
+    navigate(`/lessons/${copy.id}`);
+  };
+
   // Dev-only trigger used by the Playwright error-boundary flow. The production
   // build folds this away because import.meta.env.DEV is statically false.
   const forcedCrash =
@@ -267,7 +286,10 @@ export function EditorPage() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-page print:h-auto print:overflow-visible">
-      <TopBar onRequestDelete={() => setDeleteOpen(true)} />
+      <TopBar
+        onRequestDelete={() => setDeleteOpen(true)}
+        onRequestNewFrom={handleRequestNewFrom}
+      />
       <SaveFailureBanner />
 
       {viewMode === 'overview' ? (
@@ -336,6 +358,18 @@ export function EditorPage() {
         danger
         onConfirm={() => void handleDeleteLesson()}
         onCancel={() => setDeleteOpen(false)}
+      />
+
+      <NewFromLessonDialog
+        open={newFromSource !== null}
+        sourceTitle={newFromSource?.title ?? ''}
+        studentCount={newFromSource?.roster.length ?? 0}
+        canIncludeRoster={Boolean(
+          newFromSource && (newFromSource.roster.length > 0 || newFromSource.classId),
+        )}
+        initialTitle={newFromSource ? `${newFromSource.title} (copy)` : ''}
+        onCancel={() => setNewFromSource(null)}
+        onCreate={createFromSource}
       />
     </div>
   );

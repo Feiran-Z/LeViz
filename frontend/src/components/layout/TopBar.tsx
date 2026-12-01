@@ -48,7 +48,13 @@ function SaveIndicator() {
   return null;
 }
 
-export function TopBar({ onRequestDelete }: { onRequestDelete: () => void }) {
+export function TopBar({
+  onRequestDelete,
+  onRequestNewFrom,
+}: {
+  onRequestDelete: () => void;
+  onRequestNewFrom: () => void;
+}) {
   const lesson = useLessonStore((state) => state.lesson);
   const setTitle = useLessonStore((state) => state.setTitle);
   const setLessonDate = useLessonStore((state) => state.setLessonDate);
@@ -256,6 +262,15 @@ export function TopBar({ onRequestDelete }: { onRequestDelete: () => void }) {
             <Icon name={preference === 'system' ? 'monitor' : preference === 'dark' ? 'moon' : 'sun'} size={15} />
           </button>
           <span className="mx-1 h-5 w-px bg-strong" aria-hidden="true" />
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onRequestNewFrom}
+            title="New from this lesson"
+            aria-label="New from this lesson"
+          >
+            <Icon name="plus" size={15} />
+          </button>
           <button type="button" className="icon-btn" onClick={exportLesson} title="Export lesson" aria-label="Export lesson">
             <Icon name="download" size={15} />
           </button>
