@@ -514,7 +514,7 @@ export const useLessonStore = create<LessonState>()(
       };
     },
     {
-      limit: 50,
+      limit: 100,
       partialize: (state) => ({ lesson: state.lesson }),
       equality: (past, current) => past.lesson === current.lesson,
     },

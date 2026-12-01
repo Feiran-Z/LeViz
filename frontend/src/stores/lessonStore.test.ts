@@ -291,3 +291,33 @@ describe('lessonStore.save', () => {
     expect(useLessonStore.temporal.getState().pastStates.length).toBe(undoDepth);
   });
 });
+
+describe('lessonStore text undo', () => {
+  it('undoes and redoes separate text commits', () => {
+    const id = useLessonStore.getState().addTextSegment('blank');
+    if (!id) throw new Error('text segment not created');
+
+    const contentOf = () => {
+      const segment = useLessonStore.getState().lesson?.segments.find((item) => item.id === id);
+      if (!segment || segment.kind !== 'text') throw new Error('missing text segment');
+      return segment.content;
+    };
+
+    const first = {
+      type: 'doc' as const,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'first' }] }],
+    };
+    const second = {
+      type: 'doc' as const,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'second' }] }],
+    };
+
+    useLessonStore.getState().updateSegment(id, { content: first });
+    useLessonStore.getState().updateSegment(id, { content: second });
+
+    useLessonStore.temporal.getState().undo();
+    expect(contentOf()).toEqual(first);
+    useLessonStore.temporal.getState().redo();
+    expect(contentOf()).toEqual(second);
+  });
+});
