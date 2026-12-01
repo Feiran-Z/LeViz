@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createLesson } from '../domain/lesson';
+import { newLessonFrom, type NewLessonFromOptions } from '../domain/lessonCopy';
 import { parseLesson } from '../domain/serialize';
 import type { Lesson, LessonSummary } from '../domain/types';
 import { getLessonRepository } from '../repositories';
@@ -12,13 +13,14 @@ interface LibraryState {
   remove: (id: string) => Promise<void>;
   getDocument: (id: string) => Promise<Lesson | null>;
   importFromJson: (json: string) => Promise<Lesson>;
+  newFromDocument: (source: Lesson, options: NewLessonFromOptions) => Promise<Lesson>;
 }
 
 /**
  * L3 — the lesson library (list-level operations). Pages read this store
  * instead of touching LessonRepository directly (architecture §3 layer rule).
  */
-export const useLibraryStore = create<LibraryState>()((set) => ({
+export const useLibraryStore = create<LibraryState>()((set, get) => ({
   summaries: null,
   error: null,
 
@@ -48,6 +50,13 @@ export const useLibraryStore = create<LibraryState>()((set) => ({
   importFromJson: async (json) => {
     const lesson = parseLesson(json);
     await getLessonRepository().saveLesson(lesson);
+    return lesson;
+  },
+
+  newFromDocument: async (source, options) => {
+    const lesson = newLessonFrom(source, options);
+    await getLessonRepository().saveLesson(lesson);
+    await get().refresh();
     return lesson;
   },
 }));
