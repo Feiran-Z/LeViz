@@ -23,6 +23,7 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkHref, setLinkHref] = useState('');
   const [linkError, setLinkError] = useState<string | null>(null);
+  const linkRootRef = useRef<HTMLDivElement | null>(null);
 
   const pending = useRef<RichTextDoc | null>(null);
   const lastCommitted = useRef<RichTextDoc | null | undefined>(undefined);
@@ -140,25 +141,53 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
     if (!editor) return;
     const raw = linkHref.trim();
     if (!raw) {
-      editor.chain().focus().extendMarkRange('link').unsetLink().run();
-      setLinkError(null);
-    } else {
-      const href = /^[a-zA-Z][\w+.-]*:/.test(raw) ? raw : `https://${raw}`;
-      if (!isSafeLinkHref(href)) {
-        setLinkError('Use an http, https, or mailto link.');
-        return;
-      }
-      setLinkError(null);
-      editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+      setLinkError('Enter a URL, or use Remove.');
+      return;
     }
+    const href = /^[a-zA-Z][\w+.-]*:/.test(raw) ? raw : `https://${raw}`;
+    if (!isSafeLinkHref(href)) {
+      setLinkError('Use an http, https, or mailto link.');
+      return;
+    }
+    setLinkError(null);
+    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
     setLinkOpen(false);
   };
+
+  const removeLink = () => {
+    if (!editor) return;
+    editor.chain().focus().extendMarkRange('link').unsetLink().run();
+    setLinkError(null);
+    setLinkOpen(false);
+  };
+
+  const openLink = () => {
+    if (!editor) return;
+    const href = editor.getAttributes('link')['href'];
+    if (!isSafeLinkHref(href)) return;
+    window.open(href, '_blank', 'noopener,noreferrer');
+  };
+
+  useEffect(() => {
+    if (!linkOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (linkRootRef.current?.contains(event.target as Node)) return;
+      setLinkOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [linkOpen]);
 
   const onEditorKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (!(event.metaKey || event.ctrlKey)) return;
     if (event.target instanceof HTMLInputElement) return;
     const key = event.key.toLowerCase();
+    if (key === 'k' && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      openLinkEditor();
+      return;
+    }
     if (key === 'z') {
       event.preventDefault();
       event.stopPropagation();
@@ -202,6 +231,13 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
       {children}
     </button>
   );
+
+  const activeLinkHref = editor.getAttributes('link')['href'];
+  const linkActive = editor.isActive('link');
+  const hasSelection = !editor.state.selection.empty;
+  const trimmedLink = linkHref.trim();
+  const canApplyLink = trimmedLink.length > 0 && (hasSelection || linkActive);
+  const canOpenLink = linkActive && isSafeLinkHref(activeLinkHref);
 
   const stats = richTextStats(segment.content);
 
@@ -272,18 +308,26 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
             <Icon name="list-ordered" size={15} />
           </ToolButton>
           <span className="mx-1 h-4 w-px bg-default" aria-hidden="true" />
-          <div className="relative">
+          <div className="relative" ref={linkRootRef}>
             <ToolButton
               label="Link"
               shortcut="⌘K"
-              active={editor.isActive('link')}
+              active={linkActive}
               onClick={openLinkEditor}
             >
               <Icon name="link" size={15} />
             </ToolButton>
 
             {linkOpen && (
-              <div className="absolute left-0 top-9 z-20 w-72 rounded-md border border-default bg-elevated p-2 shadow-lg">
+              <div
+                className="absolute left-0 top-9 z-20 w-72 max-w-[calc(100vw-2rem)] rounded-md border border-default bg-elevated p-2 shadow-lg"
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setLinkOpen(false);
+                  }
+                }}
+              >
                 <label className="label" htmlFor="link-url">
                   Link URL
                 </label>
@@ -306,9 +350,29 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
                       if (event.key === 'Escape') setLinkOpen(false);
                     }}
                   />
-                  <button type="button" className="btn btn-primary btn-sm" onClick={applyLink}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={applyLink}
+                    disabled={!canApplyLink}
+                  >
                     Apply
                   </button>
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={openLink}
+                    disabled={!canOpenLink}
+                  >
+                    Open
+                  </button>
+                  {linkActive ? (
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={removeLink}>
+                      Remove
+                    </button>
+                  ) : null}
                 </div>
                 {linkError ? (
                   <p className="mt-1.5 text-[11px] text-danger" role="alert">
@@ -316,7 +380,11 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
                   </p>
                 ) : (
                   <p className="mt-1.5 text-[11px] text-secondary">
-                    Leave empty to remove the link. Only http, https, and mailto are allowed.
+                    {trimmedLink.length === 0
+                      ? 'Enter a URL, or use Remove.'
+                      : !hasSelection && !linkActive
+                        ? 'Select text first.'
+                        : 'Only http, https, and mailto links are allowed.'}
                   </p>
                 )}
               </div>
