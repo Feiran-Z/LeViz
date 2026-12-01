@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { WorkspaceDialog } from '../components/backup/WorkspaceDialog';
 import { ClassesDialog } from '../components/classes/ClassesDialog';
+import {
+  NewFromLessonDialog,
+  type NewFromLessonChoice,
+} from '../components/library/NewFromLessonDialog';
 import { AppFooter } from '../components/layout/AppFooter';
 import { PilotNotice } from '../components/pilot/PilotNotice';
 import { PreviewBuildGate } from '../components/pilot/PreviewBuildGate';
@@ -43,7 +47,9 @@ export function LessonListPage() {
   const removeLesson = useLibraryStore((state) => state.remove);
   const getDocument = useLibraryStore((state) => state.getDocument);
   const importFromJson = useLibraryStore((state) => state.importFromJson);
+  const createFromDocument = useLibraryStore((state) => state.newFromDocument);
   const [query, setQuery] = useState('');
+  const [newFromSource, setNewFromSource] = useState<Lesson | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LessonSummary | null>(null);
   const [pendingImport, setPendingImport] = useState<{
     json: string;
@@ -78,6 +84,24 @@ export function LessonListPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleNewFrom = async (summary: LessonSummary) => {
+    try {
+      const source = await getDocument(summary.id);
+      if (!source) throw new Error('Lesson not found.');
+      setNewFromSource(source);
+    } catch (cause) {
+      notify(cause instanceof Error ? cause.message : 'Could not open that lesson.', 'error');
+    }
+  };
+
+  const createFromSource = async (choice: NewFromLessonChoice) => {
+    if (!newFromSource) return;
+    const copy = await createFromDocument(newFromSource, choice);
+    notify(`Created “${copy.title}”.`, 'success');
+    setNewFromSource(null);
+    navigate(`/lessons/${copy.id}`);
   };
 
   const completeImport = async (json: string) => {
@@ -302,6 +326,15 @@ export function LessonListPage() {
                           <button
                             type="button"
                             className="icon-btn"
+                            title="New from this lesson"
+                            aria-label={`New from “${summary.title}”`}
+                            onClick={() => void handleNewFrom(summary)}
+                          >
+                            <Icon name="plus" size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn"
                             title="Export lesson"
                             aria-label={`Export ${summary.title}`}
                             onClick={() => void handleExport(summary)}
@@ -357,6 +390,17 @@ export function LessonListPage() {
 
       <ClassesDialog open={classesOpen} onClose={() => setClassesOpen(false)} />
       <WorkspaceDialog open={backupOpen} onClose={() => setBackupOpen(false)} />
+      <NewFromLessonDialog
+        open={newFromSource !== null}
+        sourceTitle={newFromSource?.title ?? ''}
+        studentCount={newFromSource?.roster.length ?? 0}
+        canIncludeRoster={Boolean(
+          newFromSource && (newFromSource.roster.length > 0 || newFromSource.classId),
+        )}
+        initialTitle={newFromSource ? `${newFromSource.title} (copy)` : ''}
+        onCancel={() => setNewFromSource(null)}
+        onCreate={createFromSource}
+      />
 
       <ConfirmDialog
         open={pendingDelete !== null}
