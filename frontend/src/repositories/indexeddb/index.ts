@@ -5,7 +5,14 @@ import type { LessonRepository } from '../types';
 import { openLevizDb } from './db';
 
 export function summarize(lesson: Lesson): LessonSummary {
-  const readiness = assessLessonReadiness(lesson, lesson.roster);
+  let readiness: LessonSummary['readiness'];
+  try {
+    const report = assessLessonReadiness(lesson, lesson.roster);
+    readiness = { warnings: report.warnings, ready: report.ready };
+  } catch {
+    // A damaged stored record should not hide the whole lesson list.
+    readiness = undefined;
+  }
   return {
     id: lesson.id,
     title: lesson.title,
@@ -15,7 +22,7 @@ export function summarize(lesson: Lesson): LessonSummary {
     segmentCount: lesson.segments.length,
     studentCount: lesson.roster.length,
     updatedAt: lesson.updatedAt,
-    readiness: { warnings: readiness.warnings, ready: readiness.ready },
+    ...(readiness ? { readiness } : {}),
   };
 }
 

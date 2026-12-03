@@ -8,8 +8,6 @@ export function ReadinessPanel({
   report: LessonReadiness;
   onReview: (segmentId: string) => void;
 }) {
-  const warnings = report.issues.filter((issue) => issue.severity === 'warning');
-  const infos = report.issues.filter((issue) => issue.severity === 'info');
   const ready = report.ready;
 
   return (
@@ -28,45 +26,54 @@ export function ReadinessPanel({
         <p className="text-sm font-medium">
           {ready
             ? 'Ready to teach'
-            : `${warnings.length} ${warnings.length === 1 ? 'thing' : 'things'} to review`}
+            : `${report.warnings} ${report.warnings === 1 ? 'thing' : 'things'} to review`}
         </p>
-        {ready && infos.length > 0 ? (
+        {report.info > 0 ? (
           <span className="text-[11px] text-secondary">
-            · {infos.length} {infos.length === 1 ? 'note' : 'notes'}
+            · {report.info} {report.info === 1 ? 'note' : 'notes'}
           </span>
         ) : null}
       </div>
 
       {report.issues.length > 0 ? (
         <ul className="mt-2 space-y-1.5">
-          {report.issues.map((issue) => (
-            <li key={issue.id} className="flex items-start gap-2 text-xs">
-              <Icon
-                name={issue.severity === 'warning' ? 'warning' : 'circle-dot'}
-                size={12}
-                className={`mt-0.5 shrink-0 ${
-                  issue.severity === 'warning' ? 'text-warning' : 'text-secondary'
-                }`}
-              />
-              <span className="min-w-0 flex-1 leading-relaxed">
-                {issue.segmentTitle ? (
-                  <span className="font-medium">{issue.segmentTitle}: </span>
-                ) : null}
-                <span className={issue.severity === 'warning' ? 'text-primary' : 'text-secondary'}>
-                  {issue.message}
+          {report.issues.map((issue) => {
+            const segmentId = issue.segmentId;
+            return (
+              <li key={issue.id} className="flex items-start gap-2 text-xs">
+                <Icon
+                  name={issue.severity === 'warning' ? 'warning' : 'circle-dot'}
+                  size={12}
+                  className={`mt-0.5 shrink-0 ${
+                    issue.severity === 'warning' ? 'text-warning' : 'text-secondary'
+                  }`}
+                />
+                <span className="min-w-0 flex-1 leading-relaxed">
+                  <span className="sr-only">
+                    {issue.severity === 'warning' ? 'Warning: ' : 'Note: '}
+                  </span>
+                  {issue.segmentTitle ? (
+                    <span className="font-medium">{issue.segmentTitle}: </span>
+                  ) : null}
+                  <span
+                    className={issue.severity === 'warning' ? 'text-primary' : 'text-secondary'}
+                  >
+                    {issue.message}
+                  </span>
                 </span>
-              </span>
-              {issue.segmentId ? (
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm shrink-0"
-                  onClick={() => onReview(issue.segmentId!)}
-                >
-                  Review
-                </button>
-              ) : null}
-            </li>
-          ))}
+                {segmentId ? (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm shrink-0"
+                    aria-label={`Review ${issue.segmentTitle ?? 'segment'}`}
+                    onClick={() => onReview(segmentId)}
+                  >
+                    Review
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <p className="mt-1 text-xs text-secondary">

@@ -183,4 +183,53 @@ describe('assessLessonReadiness', () => {
     expect(noStudents[0]!.segmentId).toBe(second.id);
     expect(report.issues.filter((issue) => issue.kind === 'unassigned')).toHaveLength(0);
   });
+
+  it('skips the time check when the period is unset', () => {
+    const value = lesson(0);
+    value.segments = [createTextSegment('Opening', null, 10)];
+    const report = assessLessonReadiness(value, []);
+    expect(
+      report.issues.some((issue) => issue.kind === 'time-over' || issue.kind === 'time-under'),
+    ).toBe(false);
+    expect(report.ready).toBe(true);
+  });
+
+  it('pluralizes counts and keeps segment titles out of messages', () => {
+    const value = lesson();
+    const layout = tables(3, 1);
+    value.segments = [layout];
+    assign(layout, 0, [ada]);
+
+    const report = assessLessonReadiness(value, [ada, grace, alan, createStudent('Maya')]);
+    const unassigned = report.issues.find((issue) => issue.kind === 'unassigned');
+    expect(unassigned?.message).toBe('3 students unassigned.');
+    expect(unassigned?.message).not.toContain(layout.title);
+  });
+
+  it('marks a prompted station rotation with full assignments ready', () => {
+    const value = lesson();
+    const layout = stations(2);
+    layout.canvas.nodes.forEach((node, index) => {
+      node.note = { title: `Station ${index + 1}`, body: 'Prompt' };
+    });
+    assign(layout, 0, [ada]);
+    assign(layout, 1, [grace]);
+    value.segments = [layout];
+
+    expect(assessLessonReadiness(value, [ada, grace]).ready).toBe(true);
+  });
+
+  it('pluralizes over-capacity nodes', () => {
+    const value = lesson();
+    const layout = tables(2, 1);
+    const maya = createStudent('Maya');
+    layout.canvas.nodes[0]!.assignedStudentIds = [ada.id, grace.id];
+    layout.canvas.nodes[1]!.assignedStudentIds = [alan.id, maya.id];
+    value.segments = [layout];
+
+    const report = assessLessonReadiness(value, [ada, grace, alan, maya]);
+    expect(report.issues).toContainEqual(
+      expect.objectContaining({ kind: 'over-capacity', message: '2 nodes are over capacity.' }),
+    );
+  });
 });

@@ -46,7 +46,7 @@ export function assessLessonReadiness(lesson: Lesson, students: Student[]): Less
 
   const planned = totalMinutes(lesson.segments);
   if (lesson.segments.length === 0) {
-    add('warning', 'no-segments', 'This lesson has no segments yet.');
+    add('warning', 'no-segments', 'Add at least one segment.');
   } else if (lesson.durationMin > 0) {
     if (planned > lesson.durationMin) {
       add(
