@@ -4,6 +4,7 @@ import {
   resolveNodeEngagement,
   resolveSegmentEngagement,
 } from '../../domain/engagement';
+import { assessLessonReadiness } from '../../domain/readiness';
 import { ACTIVITY_LABELS, isAssignableNode, type LayoutSegment } from '../../domain/types';
 import { EngagementSummary } from '../engagement/EngagementSummary';
 import { AppFooter } from '../layout/AppFooter';
@@ -14,6 +15,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { Icon } from '../ui/Icons';
 import { EngagementTimelineChart } from './EngagementTimelineChart';
 import { LayoutThumbnail } from './LayoutThumbnail';
+import { ReadinessPanel } from './ReadinessPanel';
 import { RichTextView } from './RichTextView';
 
 function LayoutSection({ segment, lessonId }: { segment: LayoutSegment; lessonId: string }) {
@@ -154,6 +156,7 @@ export function LessonOverview() {
   if (!lesson) return null;
 
   const planned = lessonTotalMinutes(lesson);
+  const readiness = assessLessonReadiness(lesson, students);
   const over = lesson.durationMin > 0 && planned > lesson.durationMin;
   const fill = lesson.durationMin > 0 ? Math.min(100, (planned / lesson.durationMin) * 100) : 0;
 
@@ -220,6 +223,8 @@ export function LessonOverview() {
             />
           </div>
         </div>
+
+        <ReadinessPanel report={readiness} onReview={editSegment} />
 
         <EngagementTimelineChart segments={lesson.segments} />
 
