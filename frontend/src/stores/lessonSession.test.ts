@@ -22,8 +22,8 @@ const repository: LessonRepository = {
 beforeEach(() => {
   saveCount = 0;
   setLessonRepository(repository);
-  useLessonStore.getState().hydrate(createLesson('Teach close'), 'ready');
   useRosterStore.getState().load([]);
+  useLessonStore.getState().hydrate(createLesson('Teach close'), 'ready');
 });
 
 describe('openLesson', () => {
@@ -50,7 +50,25 @@ describe('closeLesson', () => {
     expect(useLessonStore.getState().lesson).toBeNull();
   });
 
-  it('saves by default', async () => {
+  it('does not save when the lesson was opened and closed without edits', async () => {
+    closeLesson();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(saveCount).toBe(0);
+    expect(useLessonStore.getState().lesson).toBeNull();
+  });
+
+  it('saves when the lesson was edited', async () => {
+    useLessonStore.getState().setTitle('Edited');
+    closeLesson();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(saveCount).toBeGreaterThan(0);
+    expect(useLessonStore.getState().lesson).toBeNull();
+  });
+
+  it('saves roster-only edits', async () => {
+    useRosterStore.getState().addStudent('Ada');
     closeLesson();
     await new Promise((resolve) => setTimeout(resolve, 20));
 

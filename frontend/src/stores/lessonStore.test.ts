@@ -4,7 +4,7 @@ import { createCanvasNode, createLesson } from '../domain/lesson';
 import { generateGroups } from '../domain/grouping';
 import { setLessonRepository } from '../repositories';
 import type { LessonRepository } from '../repositories/types';
-import { useLessonStore } from './lessonStore';
+import { hasUnsavedLessonChanges, useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
 let releaseSave: (() => void) | null = null;
@@ -319,5 +319,31 @@ describe('lessonStore text undo', () => {
     expect(contentOf()).toEqual(first);
     useLessonStore.temporal.getState().redo();
     expect(contentOf()).toEqual(second);
+  });
+});
+
+describe('lessonStore saved revisions', () => {
+  it('tracks lesson and roster edits and clears them after a save', async () => {
+    expect(hasUnsavedLessonChanges()).toBe(false);
+
+    useLessonStore.getState().setTitle('Edited');
+    expect(hasUnsavedLessonChanges()).toBe(true);
+
+    useRosterStore.getState().addStudent('Ada');
+    expect(hasUnsavedLessonChanges()).toBe(true);
+
+    const saving = useLessonStore.getState().save();
+    releaseSave?.();
+    await saving;
+    expect(hasUnsavedLessonChanges()).toBe(false);
+  });
+
+  it('keeps changes that land while a save is in flight', async () => {
+    useLessonStore.getState().setTitle('First');
+    const saving = useLessonStore.getState().save();
+    useLessonStore.getState().setTitle('Second');
+    releaseSave?.();
+    await saving;
+    expect(hasUnsavedLessonChanges()).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 import { getLessonRepository } from '../repositories';
 import { validateLessonDocument } from '../domain/validate';
-import { useLessonStore } from './lessonStore';
+import { hasUnsavedLessonChanges, useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
 /**
@@ -49,7 +49,9 @@ export async function openLesson(id: string): Promise<void> {
 export function closeLesson({ save = true }: { save?: boolean } = {}): void {
   const token = ++requestToken;
   const state = useLessonStore.getState();
-  if (save && state.status === 'ready') void state.save();
+  if (save && state.status === 'ready' && (state.saveState === 'error' || hasUnsavedLessonChanges())) {
+    void state.save();
+  }
 
   // Defer clearing by one task: child editors flush debounced content in their
   // own unmount cleanup, which React runs after this parent cleanup. The second
@@ -59,7 +61,13 @@ export function closeLesson({ save = true }: { save?: boolean } = {}): void {
   setTimeout(() => {
     if (token !== requestToken) return;
     const latest = useLessonStore.getState();
-    if (save && latest.status === 'ready') void latest.save();
+    if (
+      save &&
+      latest.status === 'ready' &&
+      (latest.saveState === 'error' || hasUnsavedLessonChanges())
+    ) {
+      void latest.save();
+    }
     latest.hydrate(null, 'idle');
     useRosterStore.getState().load([]);
   }, 0);

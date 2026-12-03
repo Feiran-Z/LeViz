@@ -47,6 +47,9 @@ interface LessonState {
   pendingSave: boolean;
   /** Incremented by every document mutation; autosave keys off it. */
   docRevision: number;
+  /** Document/roster revisions captured at the last successful save. */
+  savedDocRevision: number;
+  savedRosterRevision: number;
 
   beginLoad: () => void;
   hydrate: (lesson: Lesson | null, status: LessonStatus, error?: string | null) => void;
@@ -139,6 +142,8 @@ export const useLessonStore = create<LessonState>()(
         lastSavedAt: null,
         pendingSave: false,
         docRevision: 0,
+        savedDocRevision: 0,
+        savedRosterRevision: 0,
 
         beginLoad: () =>
           set({
@@ -157,13 +162,16 @@ export const useLessonStore = create<LessonState>()(
             saveError: error,
             pendingSave: false,
             docRevision: 0,
+            savedDocRevision: 0,
+            savedRosterRevision: useRosterStore.getState().revision,
           });
           useLessonStore.temporal.getState().clear();
         },
 
         save: async () => {
-          const { lesson, status } = get();
+          const { lesson, status, docRevision: docRevisionAtStart } = get();
           if (!lesson || status !== 'ready') return;
+          const rosterRevisionAtStart = useRosterStore.getState().revision;
           const updated: Lesson = {
             ...lesson,
             roster: structuredClone(useRosterStore.getState().students),
@@ -185,6 +193,8 @@ export const useLessonStore = create<LessonState>()(
               saveState: 'saved',
               lastSavedAt: updated.updatedAt,
               saveError: null,
+              savedDocRevision: docRevisionAtStart,
+              savedRosterRevision: rosterRevisionAtStart,
             }));
             temporalStore.resume();
           } catch (error) {
@@ -520,6 +530,16 @@ export const useLessonStore = create<LessonState>()(
     },
   ),
 );
+
+/** True when the open lesson or its roster changed since the last save. */
+export function hasUnsavedLessonChanges(): boolean {
+  const state = useLessonStore.getState();
+  if (state.status !== 'ready') return false;
+  return (
+    state.docRevision !== state.savedDocRevision ||
+    useRosterStore.getState().revision !== state.savedRosterRevision
+  );
+}
 
 /** Compose the full document (lesson metadata/segments + roster store). */
 export function currentLessonDocument(): Lesson | null {
