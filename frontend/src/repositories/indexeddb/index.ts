@@ -1,9 +1,11 @@
 import { totalMinutes } from '../../domain/lesson';
+import { assessLessonReadiness } from '../../domain/readiness';
 import type { Lesson, LessonSummary } from '../../domain/types';
 import type { LessonRepository } from '../types';
 import { openLevizDb } from './db';
 
 export function summarize(lesson: Lesson): LessonSummary {
+  const readiness = assessLessonReadiness(lesson, lesson.roster);
   return {
     id: lesson.id,
     title: lesson.title,
@@ -13,6 +15,7 @@ export function summarize(lesson: Lesson): LessonSummary {
     segmentCount: lesson.segments.length,
     studentCount: lesson.roster.length,
     updatedAt: lesson.updatedAt,
+    readiness: { warnings: readiness.warnings, ready: readiness.ready },
   };
 }
 

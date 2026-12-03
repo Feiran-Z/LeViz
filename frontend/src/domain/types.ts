@@ -148,6 +148,12 @@ export interface Lesson extends LessonMeta {
   segments: Segment[];
 }
 
+/** Client-derived readiness counts; not persisted or required of a backend. */
+export interface LessonReadinessSummary {
+  warnings: number;
+  ready: boolean;
+}
+
 export interface LessonSummary {
   id: string;
   title: string;
@@ -157,6 +163,7 @@ export interface LessonSummary {
   segmentCount: number;
   studentCount: number;
   updatedAt: string;
+  readiness?: LessonReadinessSummary;
 }
 
 export interface NodeTypeInfo {
