@@ -50,6 +50,15 @@ describe('closeLesson', () => {
     expect(useLessonStore.getState().lesson).toBeNull();
   });
 
+  it('never saves on close when asked not to, even with edits', async () => {
+    useLessonStore.getState().setTitle('Edited');
+    closeLesson({ save: false });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(saveCount).toBe(0);
+    expect(useLessonStore.getState().lesson).toBeNull();
+  });
+
   it('does not save when the lesson was opened and closed without edits', async () => {
     closeLesson();
     await new Promise((resolve) => setTimeout(resolve, 20));

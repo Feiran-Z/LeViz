@@ -4,7 +4,11 @@ import { createCanvasNode, createLesson } from '../domain/lesson';
 import { generateGroups } from '../domain/grouping';
 import { setLessonRepository } from '../repositories';
 import type { LessonRepository } from '../repositories/types';
-import { hasUnsavedLessonChanges, useLessonStore } from './lessonStore';
+import {
+  hasUnsavedLessonChanges,
+  shouldPersistLesson,
+  useLessonStore,
+} from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
 let releaseSave: (() => void) | null = null;
@@ -345,5 +349,16 @@ describe('lessonStore saved revisions', () => {
     releaseSave?.();
     await saving;
     expect(hasUnsavedLessonChanges()).toBe(true);
+  });
+
+  it('does not persist a clean or newly hydrated lesson', () => {
+    expect(shouldPersistLesson()).toBe(false);
+
+    useLessonStore.getState().setTitle('Edited');
+    expect(shouldPersistLesson()).toBe(true);
+
+    useRosterStore.getState().load([]);
+    useLessonStore.getState().hydrate(createLesson('New lesson'), 'ready');
+    expect(shouldPersistLesson()).toBe(false);
   });
 });

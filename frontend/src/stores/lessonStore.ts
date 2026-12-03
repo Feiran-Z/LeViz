@@ -541,6 +541,12 @@ export function hasUnsavedLessonChanges(): boolean {
   );
 }
 
+/** The one rule shared by autosave and close: write only when it matters. */
+export function shouldPersistLesson(): boolean {
+  const state = useLessonStore.getState();
+  return state.status === 'ready' && (state.saveState === 'error' || hasUnsavedLessonChanges());
+}
+
 /** Compose the full document (lesson metadata/segments + roster store). */
 export function currentLessonDocument(): Lesson | null {
   const lesson = useLessonStore.getState().lesson;

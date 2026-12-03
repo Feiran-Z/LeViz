@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useLessonStore } from '../stores/lessonStore';
+import { shouldPersistLesson, useLessonStore } from '../stores/lessonStore';
 import { useRosterStore } from '../stores/rosterStore';
 
 const AUTOSAVE_DELAY_MS = 900;
@@ -18,10 +18,11 @@ export function useAutosave(): void {
       pending = false;
       window.clearTimeout(timer);
       useLessonStore.getState().setPendingSave(false);
-      void useLessonStore.getState().save();
+      if (shouldPersistLesson()) void useLessonStore.getState().save();
     };
 
     const schedule = () => {
+      if (!shouldPersistLesson()) return;
       pending = true;
       useLessonStore.getState().setPendingSave(true);
       window.clearTimeout(timer);
