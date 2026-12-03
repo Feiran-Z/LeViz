@@ -355,7 +355,29 @@ export function LessonListPage() {
                     </div>
 
                     <Link to={`/lessons/${summary.id}`} className="flex flex-1 flex-col justify-end" tabIndex={-1}>
-                      <p className="mt-1 text-xs text-secondary">{formatShortDate(summary.lessonDate)}</p>
+                      <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
+                        <span>{formatShortDate(summary.lessonDate)}</span>
+                        {summary.readiness ? (
+                          <span
+                            className={`inline-flex items-center gap-1 ${
+                              summary.readiness.ready ? 'text-success' : 'text-warning'
+                            }`}
+                            title={
+                              summary.readiness.ready
+                                ? 'Ready to teach'
+                                : 'Open the lesson overview to see what needs attention'
+                            }
+                          >
+                            <Icon
+                              name={summary.readiness.ready ? 'check' : 'warning'}
+                              size={11}
+                            />
+                            {summary.readiness.ready
+                              ? 'Ready'
+                              : `${summary.readiness.warnings} to review`}
+                          </span>
+                        ) : null}
+                      </p>
                       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-secondary">
                         <span className="inline-flex items-center gap-1">
                           <Icon name="text" size={13} />
