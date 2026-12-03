@@ -55,21 +55,23 @@ export function assessLessonReadiness(lesson: Lesson, students: Student[]): Less
         `${planned - lesson.durationMin} min over the ${lesson.durationMin}-min period.`,
       );
     } else if (planned < lesson.durationMin) {
-      add(
-        'info',
-        'time-under',
-        `${lesson.durationMin - planned} min under the ${lesson.durationMin}-min period.`,
-      );
+      const under = lesson.durationMin - planned;
+      if (planned < lesson.durationMin * 0.8) {
+        add(
+          'warning',
+          'time-under',
+          `${under} min under the ${lesson.durationMin}-min period (under 80%).`,
+        );
+      } else {
+        add('info', 'time-under', `${under} min under the ${lesson.durationMin}-min period.`);
+      }
     }
   }
 
   const layouts = lesson.segments.filter(
     (segment): segment is LayoutSegment => segment.kind === 'layout',
   );
-  const hasSeating = layouts.some((segment) =>
-    segment.canvas.nodes.some((node) => node.capacity > 0),
-  );
-  if (students.length === 0 && hasSeating) {
+  if (students.length === 0) {
     add('warning', 'no-roster', 'No students on the roster.');
   }
 

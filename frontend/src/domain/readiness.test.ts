@@ -45,14 +45,46 @@ describe('assessLessonReadiness', () => {
   it('marks a text-only lesson on time as ready', () => {
     const value = lesson();
     value.segments = [createTextSegment('Opening', null, 70)];
-    const report = assessLessonReadiness(value, []);
+    const report = assessLessonReadiness(value, [ada]);
     expect(report).toEqual({ warnings: 0, info: 0, ready: true, issues: [] });
+  });
+
+  it('warns about an empty roster even without a layout', () => {
+    const value = lesson();
+    value.segments = [createTextSegment('Opening', null, 70)];
+    const report = assessLessonReadiness(value, []);
+    expect(report.issues).toEqual([
+      expect.objectContaining({ kind: 'no-roster', severity: 'warning' }),
+    ]);
+    expect(report.ready).toBe(false);
+  });
+
+  it('warns when planned time is below 80% of the period', () => {
+    const below = lesson(70);
+    below.segments = [createTextSegment('Opening', null, 55)];
+    const belowReport = assessLessonReadiness(below, [ada]);
+    expect(belowReport.issues).toContainEqual(
+      expect.objectContaining({
+        kind: 'time-under',
+        severity: 'warning',
+        message: '15 min under the 70-min period (under 80%).',
+      }),
+    );
+    expect(belowReport.ready).toBe(false);
+
+    const boundary = lesson(70);
+    boundary.segments = [createTextSegment('Opening', null, 56)];
+    const boundaryReport = assessLessonReadiness(boundary, [ada]);
+    expect(boundaryReport.issues).toContainEqual(
+      expect.objectContaining({ kind: 'time-under', severity: 'info' }),
+    );
+    expect(boundaryReport.ready).toBe(true);
   });
 
   it('warns when over time and only notes when under time', () => {
     const over = lesson();
     over.segments = [createTextSegment('Opening', null, 80)];
-    const overReport = assessLessonReadiness(over, []);
+    const overReport = assessLessonReadiness(over, [ada]);
     expect(overReport.issues).toContainEqual(
       expect.objectContaining({ kind: 'time-over', severity: 'warning' }),
     );
@@ -60,7 +92,7 @@ describe('assessLessonReadiness', () => {
 
     const under = lesson();
     under.segments = [createTextSegment('Opening', null, 60)];
-    const underReport = assessLessonReadiness(under, []);
+    const underReport = assessLessonReadiness(under, [ada]);
     expect(underReport.issues).toContainEqual(
       expect.objectContaining({ kind: 'time-under', severity: 'info' }),
     );
@@ -68,7 +100,7 @@ describe('assessLessonReadiness', () => {
   });
 
   it('warns when there are no segments and skips the time row', () => {
-    const report = assessLessonReadiness(lesson(), []);
+    const report = assessLessonReadiness(lesson(), [ada]);
     expect(report.issues.map((issue) => issue.kind)).toEqual(['no-segments']);
     expect(report).toMatchObject({ warnings: 1, ready: false });
   });
@@ -76,13 +108,13 @@ describe('assessLessonReadiness', () => {
   it('flags a blank custom canvas in a deterministic order', () => {
     const value = lesson();
     value.segments = [createLayoutSegment('custom')];
-    const report = assessLessonReadiness(value, []);
+    const report = assessLessonReadiness(value, [ada]);
     expect(report.issues.map((issue) => issue.kind)).toEqual([
       'time-under',
       'no-furniture',
       'no-instructions',
     ]);
-    expect(report).toMatchObject({ warnings: 2, info: 1, ready: false });
+    expect(report).toMatchObject({ warnings: 3, info: 0, ready: false });
   });
 
   it('reports an empty roster once when a layout holds students', () => {
@@ -90,7 +122,7 @@ describe('assessLessonReadiness', () => {
     value.segments = [tables(1, 2)];
     const report = assessLessonReadiness(value, []);
     expect(report.issues.map((issue) => issue.kind)).toEqual(['time-under', 'no-roster']);
-    expect(report.warnings).toBe(1);
+    expect(report).toMatchObject({ warnings: 2, info: 0 });
   });
 
   it('distinguishes no assignments from partial assignments and short seating', () => {
@@ -158,6 +190,7 @@ describe('assessLessonReadiness', () => {
   it('skips student checks for layouts without capacity', () => {
     const value = lesson();
     const layout = createLayoutSegment('gallery-walk');
+    layout.durationMin = 60;
     layout.instructions = 'Walk the room and annotate.';
     layout.canvas.nodes = [
       createCanvasNode('wall-anchor', 0, 0),
@@ -187,7 +220,7 @@ describe('assessLessonReadiness', () => {
   it('skips the time check when the period is unset', () => {
     const value = lesson(0);
     value.segments = [createTextSegment('Opening', null, 10)];
-    const report = assessLessonReadiness(value, []);
+    const report = assessLessonReadiness(value, [ada]);
     expect(
       report.issues.some((issue) => issue.kind === 'time-over' || issue.kind === 'time-under'),
     ).toBe(false);
@@ -207,7 +240,7 @@ describe('assessLessonReadiness', () => {
   });
 
   it('marks a prompted station rotation with full assignments ready', () => {
-    const value = lesson();
+    const value = lesson(15);
     const layout = stations(2);
     layout.canvas.nodes.forEach((node, index) => {
       node.note = { title: `Station ${index + 1}`, body: 'Prompt' };

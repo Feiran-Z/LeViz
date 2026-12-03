@@ -21,6 +21,6 @@ describe('IndexedDB readiness summaries', () => {
     await repo.saveLesson(lesson);
 
     const [summary] = await repo.listLessons();
-    expect(summary?.readiness).toEqual({ warnings: 2, ready: false });
+    expect(summary?.readiness).toEqual({ warnings: 4, ready: false });
   });
 });
