@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { WorkspaceDialog } from '../components/backup/WorkspaceDialog';
 import { ClassesDialog } from '../components/classes/ClassesDialog';
 import {
@@ -17,6 +17,12 @@ import {
   MAX_LESSON_FILE_BYTES,
   utf8ByteLength,
 } from '../domain/backupLimits';
+import {
+  classFilterFromParam,
+  classFilterToParam,
+  filterLessonSummaries,
+  type ClassFilter,
+} from '../domain/libraryFilter';
 import { parseLesson, serializeLesson } from '../domain/serialize';
 import { WORKSPACE_KIND } from '../domain/workspace';
 import type { Lesson, LessonSummary } from '../domain/types';
@@ -24,6 +30,7 @@ import { useThemeToggle } from '../hooks/useTheme';
 import { downloadText, readFileAsText } from '../lib/download';
 import { formatMinutes, formatShortDate, formatTimestamp, slugify } from '../lib/format';
 import { requestPersistentStorage } from '../lib/storage';
+import { useClassRosterStore } from '../stores/classRosterStore';
 import { useLibraryStore } from '../stores/libraryStore';
 import { useUiStore } from '../stores/uiStore';
 
@@ -48,6 +55,19 @@ export function LessonListPage() {
   const getDocument = useLibraryStore((state) => state.getDocument);
   const importFromJson = useLibraryStore((state) => state.importFromJson);
   const createFromDocument = useLibraryStore((state) => state.newFromDocument);
+  const classes = useClassRosterStore((state) => state.classes);
+  const classesStatus = useClassRosterStore((state) => state.status);
+  const refreshClasses = useClassRosterStore((state) => state.refresh);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const knownClassIds = useMemo(
+    () => new Set((classes ?? []).map((item) => item.id)),
+    [classes],
+  );
+  const classNames = useMemo(
+    () => new Map((classes ?? []).map((item) => [item.id, item.name] as const)),
+    [classes],
+  );
+  const classFilter = classFilterFromParam(searchParams.get('class'), knownClassIds);
   const [query, setQuery] = useState('');
   const [newFromSource, setNewFromSource] = useState<Lesson | null>(null);
   const [pendingDelete, setPendingDelete] = useState<LessonSummary | null>(null);
@@ -67,12 +87,36 @@ export function LessonListPage() {
     void requestPersistentStorage();
   }, [refresh]);
 
+  useEffect(() => {
+    void refreshClasses();
+  }, [refreshClasses]);
+
+  useEffect(() => {
+    const raw = searchParams.get('class');
+    const normalized = classFilterToParam(classFilter);
+    if (raw === null || classesStatus !== 'ready' || normalized === raw) return;
+    const next = new URLSearchParams(searchParams);
+    if (normalized) next.set('class', normalized);
+    else next.delete('class');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, classesStatus, classFilter, setSearchParams]);
+
   const filtered = useMemo(() => {
     if (!summaries) return [];
-    const needle = query.trim().toLowerCase();
-    if (!needle) return summaries;
-    return summaries.filter((summary) => summary.title.toLowerCase().includes(needle));
-  }, [query, summaries]);
+    return filterLessonSummaries(summaries, { query, classId: classFilter }, knownClassIds);
+  }, [query, summaries, classFilter, knownClassIds]);
+
+  const setClassFilter = (value: ClassFilter) => {
+    const next = new URLSearchParams(searchParams);
+    const param = classFilterToParam(value);
+    if (param) next.set('class', param);
+    else next.delete('class');
+    setSearchParams(next, { replace: true });
+  };
+
+  const hasUnclassed = (summaries ?? []).some(
+    (item) => !item.classId || !knownClassIds.has(item.classId),
+  );
 
   const handleNew = async () => {
     setBusy(true);
@@ -249,21 +293,41 @@ export function LessonListPage() {
               Plans, spatial layouts, rosters, and notes live together in one document.
             </p>
           </div>
-          <div className="relative w-full sm:w-64">
-            <input
-              className="input pl-8"
-              type="search"
-              placeholder="Search lessons"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              aria-label="Search lessons"
-            />
-            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-secondary">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <circle cx="11" cy="11" r="7" />
-                <path d="m20 20-3.5-3.5" strokeLinecap="round" />
-              </svg>
-            </span>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            {classes && classes.length > 0 ? (
+              <select
+                className="input sm:w-44"
+                aria-label="Filter lessons by class"
+                value={classFilter}
+                onChange={(event) => setClassFilter(event.target.value as ClassFilter)}
+              >
+                <option value="all">All classes</option>
+                {classes.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+                {hasUnclassed || classFilter === 'none' ? (
+                  <option value="none">No class</option>
+                ) : null}
+              </select>
+            ) : null}
+            <div className="relative w-full sm:w-64">
+              <input
+                className="input pl-8"
+                type="search"
+                placeholder="Search lessons"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                aria-label="Search lessons"
+              />
+              <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-secondary">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-3.5-3.5" strokeLinecap="round" />
+                </svg>
+              </span>
+            </div>
           </div>
         </div>
 
@@ -284,25 +348,73 @@ export function LessonListPage() {
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-surface text-secondary">
               <Icon name="layout" size={22} />
             </div>
-            <h2 className="text-lg font-semibold">
-              {summaries.length === 0 ? 'Plan your first lesson' : 'No lessons match that search'}
-            </h2>
-            <p className="mt-1.5 max-w-sm text-sm text-secondary">
-              {summaries.length === 0
-                ? 'Start with a Do Now, lay out the room for an activity, and finish with an exit ticket.'
-                : 'Try a different title, or clear the search field.'}
-            </p>
             {summaries.length === 0 ? (
-              <button type="button" className="btn btn-primary mt-5" onClick={() => void handleNew()} disabled={busy}>
-                <Icon name="plus" size={15} />
-                New lesson
-              </button>
-            ) : null}
+              <>
+                <h2 className="text-lg font-semibold">Plan your first lesson</h2>
+                <p className="mt-1.5 max-w-sm text-sm text-secondary">
+                  Start with a Do Now, lay out the room for an activity, and finish with an exit ticket.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary mt-5"
+                  onClick={() => void handleNew()}
+                  disabled={busy}
+                >
+                  <Icon name="plus" size={15} />
+                  New lesson
+                </button>
+              </>
+            ) : classFilter !== 'all' && query.trim() === '' ? (
+              <>
+                <h2 className="text-lg font-semibold">
+                  {classFilter === 'none'
+                    ? 'No lessons without a class'
+                    : `No lessons in ${classNames.get(classFilter) ?? 'this class'}`}
+                </h2>
+                <p className="mt-1.5 max-w-sm text-sm text-secondary">
+                  {classFilter === 'none'
+                    ? 'Every lesson in your library is linked to a class.'
+                    : 'Lessons appear here when they use this class.'}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary mt-5"
+                  onClick={() => setClassFilter('all')}
+                >
+                  Show all classes
+                </button>
+              </>
+            ) : classFilter !== 'all' ? (
+              <>
+                <h2 className="text-lg font-semibold">No lessons match those filters</h2>
+                <p className="mt-1.5 max-w-sm text-sm text-secondary">
+                  Try a different title, or clear the search and class filter.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-secondary mt-5"
+                  onClick={() => {
+                    setQuery('');
+                    setClassFilter('all');
+                  }}
+                >
+                  Clear filters
+                </button>
+              </>
+            ) : (
+              <>
+                <h2 className="text-lg font-semibold">No lessons match that search</h2>
+                <p className="mt-1.5 max-w-sm text-sm text-secondary">
+                  Try a different title, or clear the search field.
+                </p>
+              </>
+            )}
           </div>
         ) : (
           <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {filtered.map((summary) => {
               const over = summary.totalMinutes > summary.durationMin;
+              const classLabel = summary.classId ? classNames.get(summary.classId) : undefined;
               return (
                 <li key={summary.id}>
                   <article className="card group flex h-44 flex-col p-4 transition-colors hover:border-strong">
@@ -357,6 +469,7 @@ export function LessonListPage() {
                     <Link to={`/lessons/${summary.id}`} className="flex flex-1 flex-col justify-end" tabIndex={-1}>
                       <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-secondary">
                         <span>{formatShortDate(summary.lessonDate)}</span>
+                        {classLabel ? <span className="tag">{classLabel}</span> : null}
                         {summary.readiness ? (
                           <span
                             className={`inline-flex items-center gap-1 ${
