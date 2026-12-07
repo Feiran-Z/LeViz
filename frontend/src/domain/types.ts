@@ -162,6 +162,8 @@ export interface LessonSummary {
   totalMinutes: number;
   segmentCount: number;
   studentCount: number;
+  /** Linked reusable class, or null when the lesson owns its roster. */
+  classId: string | null;
   updatedAt: string;
   readiness?: LessonReadinessSummary;
 }

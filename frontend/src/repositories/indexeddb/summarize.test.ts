@@ -25,3 +25,15 @@ describe('summarize readiness', () => {
     expect(summarize(createLesson('Empty')).readiness).toEqual({ warnings: 2, ready: false });
   });
 });
+
+describe('summarize class link', () => {
+  it('includes the linked class id', () => {
+    const lesson = createLesson('Linked');
+    lesson.classId = 'class_ada';
+    expect(summarize(lesson).classId).toBe('class_ada');
+  });
+
+  it('reports an unlinked lesson as null', () => {
+    expect(summarize(createLesson('Unlinked')).classId).toBeNull();
+  });
+});

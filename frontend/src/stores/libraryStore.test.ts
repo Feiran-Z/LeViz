@@ -13,6 +13,7 @@ const summary: LessonSummary = {
   totalMinutes: 0,
   segmentCount: 0,
   studentCount: 0,
+  classId: null,
   updatedAt: '2026-12-01T00:00:00.000Z',
 };
 

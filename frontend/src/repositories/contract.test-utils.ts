@@ -44,6 +44,7 @@ export function runLessonRepositoryContract(
     it('lists summaries newest first with derived counts', async () => {
       const repository = await makeRepository();
       const older = sampleLesson('older', '2026-01-01T10:00:00.000Z');
+      older.classId = 'class_alpha';
       const newer = sampleLesson('newer', '2026-02-01T10:00:00.000Z');
       await repository.saveLesson(older);
       await repository.saveLesson(newer);
@@ -54,6 +55,8 @@ export function runLessonRepositoryContract(
       expect(summary.segmentCount).toBe(2);
       expect(summary.studentCount).toBe(2);
       expect(summary.totalMinutes).toBe(20);
+      expect(summary.classId).toBeNull();
+      expect(list.find((item) => item.id === 'older')?.classId).toBe('class_alpha');
     });
 
     it('overwrites an existing lesson', async () => {

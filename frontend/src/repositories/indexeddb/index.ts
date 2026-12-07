@@ -21,6 +21,7 @@ export function summarize(lesson: Lesson): LessonSummary {
     totalMinutes: totalMinutes(lesson.segments),
     segmentCount: lesson.segments.length,
     studentCount: lesson.roster.length,
+    classId: lesson.classId,
     updatedAt: lesson.updatedAt,
     ...(readiness ? { readiness } : {}),
   };
