@@ -10,6 +10,7 @@ import {
   richTextStats,
 } from '../../domain/richText';
 import type { RichTextDoc, TextSegment } from '../../domain/types';
+import { registerFlush } from '../../lib/flushRegistry';
 import { redoLesson, undoLesson } from '../../hooks/useUndoRedo';
 import { useLessonStore } from '../../stores/lessonStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -88,6 +89,9 @@ export function TextSegmentEditor({ segment }: { segment: TextSegment }) {
       timer.current = window.setTimeout(() => flushRef.current(), COMMIT_DELAY_MS);
     },
   });
+
+  // Let a route change or page hide flush this editor before it unmounts.
+  useEffect(() => registerFlush(() => flushRef.current()), []);
 
   // Flush debounced edits when the segment closes.
   useEffect(

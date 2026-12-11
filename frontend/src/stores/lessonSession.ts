@@ -1,6 +1,14 @@
 import { getLessonRepository } from '../repositories';
 import { validateLessonDocument } from '../domain/validate';
-import { shouldPersistLesson, useLessonStore } from './lessonStore';
+import { flushEditors } from '../lib/flushRegistry';
+import { readRecoveryDraft, stashRecoveryDraft } from '../lib/recoveryDraft';
+import {
+  currentLessonDocument,
+  lessonWrites,
+  shouldPersistLesson,
+  useLessonStore,
+  type SaveState,
+} from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
 /**
@@ -11,8 +19,29 @@ import { useRosterStore } from './rosterStore';
 
 let requestToken = 0;
 
+function clearLessonSession(): void {
+  useLessonStore.getState().hydrate(null, 'idle');
+  useRosterStore.getState().load([]);
+}
+
+function exposeRecoveryDraft(lessonId: string): void {
+  const draft = readRecoveryDraft(lessonId);
+  if (draft) useLessonStore.getState().setRecoveryDraft(draft);
+}
+
+function isSaveFailure(state: SaveState): boolean {
+  return state === 'error' || state === 'conflict';
+}
+
 export async function openLesson(id: string): Promise<void> {
   const token = ++requestToken;
+
+  // Wait for any close-save before flipping the store to 'loading'. The save
+  // job only writes while the previous session is ready, and the read below
+  // must not see the pre-save record.
+  await lessonWrites.idle();
+  if (token !== requestToken) return;
+
   useLessonStore.getState().beginLoad();
   try {
     const lesson = await getLessonRepository().getLesson(id);
@@ -20,6 +49,7 @@ export async function openLesson(id: string): Promise<void> {
     if (!lesson) {
       useRosterStore.getState().load([]);
       useLessonStore.getState().hydrate(null, 'missing');
+      exposeRecoveryDraft(id);
       return;
     }
     // Stored documents pass the same strict validator as imports. Old fields
@@ -37,30 +67,48 @@ export async function openLesson(id: string): Promise<void> {
     }
     useRosterStore.getState().load(normalized.roster);
     useLessonStore.getState().hydrate(normalized, 'ready');
+    exposeRecoveryDraft(normalized.id);
   } catch (cause) {
     if (token !== requestToken) return;
     useRosterStore.getState().load([]);
     useLessonStore
       .getState()
       .hydrate(null, 'error', cause instanceof Error ? cause.message : 'Could not load lesson.');
+    exposeRecoveryDraft(id);
   }
 }
 
-export function closeLesson({ save = true }: { save?: boolean } = {}): void {
+export async function closeLesson({ save = true }: { save?: boolean } = {}): Promise<void> {
   const token = ++requestToken;
-  const state = useLessonStore.getState();
-  if (save && shouldPersistLesson()) void state.save();
+  const lessonId = useLessonStore.getState().lesson?.id ?? null;
 
-  // Defer clearing by one task: child editors flush debounced content in their
-  // own unmount cleanup, which React runs after this parent cleanup. The second
-  // save captures that late flush. If another lesson opens first, the token
-  // changes and the old state is simply replaced by hydrate. Read-only pages
-  // (teach mode) pass save: false so entering or leaving never writes.
-  setTimeout(() => {
-    if (token !== requestToken) return;
-    const latest = useLessonStore.getState();
-    if (save && shouldPersistLesson()) void latest.save();
-    latest.hydrate(null, 'idle');
-    useRosterStore.getState().load([]);
-  }, 0);
+  if (!save) {
+    if (token === requestToken) clearLessonSession();
+    return;
+  }
+
+  flushEditors();
+  // Snapshot before the save: a superseding open may change the store before
+  // this close resumes, and the draft must describe the closing session.
+  const closingDocument = currentLessonDocument();
+  let saveFailed = isSaveFailure(useLessonStore.getState().saveState);
+
+  if (lessonId && shouldPersistLesson()) {
+    await useLessonStore.getState().save();
+    // Evaluate before the next session's beginLoad can reset saveState.
+    saveFailed = isSaveFailure(useLessonStore.getState().saveState);
+  }
+  // No editor write may still be in flight while the session tears down.
+  await lessonWrites.idle();
+  if (token === requestToken) {
+    saveFailed = saveFailed || isSaveFailure(useLessonStore.getState().saveState);
+  }
+
+  // Stash even when a new route already superseded this close: otherwise a
+  // failed Teach/Print/lesson navigation would silently drop the edits.
+  // A clean close leaves an unreviewed draft alone; restore/discard/delete
+  // are the only ways a draft is retired.
+  if (saveFailed) stashRecoveryDraft(closingDocument);
+  if (token !== requestToken) return; // another lesson opened
+  clearLessonSession();
 }

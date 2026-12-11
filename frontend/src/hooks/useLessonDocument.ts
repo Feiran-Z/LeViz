@@ -16,7 +16,7 @@ export function useLessonDocument(
     void openLesson(lessonId);
     return () => {
       useUiStore.getState().setNodeHover(null);
-      closeLesson({ save: options.saveOnClose });
+      void closeLesson({ save: options.saveOnClose });
     };
   }, [lessonId, options.saveOnClose]);
 }

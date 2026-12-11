@@ -3,6 +3,8 @@ import { createLesson } from '../domain/lesson';
 import { newLessonFrom, type NewLessonFromOptions } from '../domain/lessonCopy';
 import { parseLesson } from '../domain/serialize';
 import type { Lesson, LessonSummary } from '../domain/types';
+import { publishLessonEvent } from '../lib/lessonChannel';
+import { clearRecoveryDraft } from '../lib/recoveryDraft';
 import { getLessonRepository } from '../repositories';
 
 interface LibraryState {
@@ -38,11 +40,14 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   create: async () => {
     const lesson = createLesson();
     await getLessonRepository().saveLesson(lesson);
+    publishLessonEvent({ type: 'saved', lessonId: lesson.id, updatedAt: lesson.updatedAt });
     return lesson;
   },
 
   remove: async (id) => {
     await getLessonRepository().deleteLesson(id);
+    clearRecoveryDraft(id);
+    publishLessonEvent({ type: 'deleted', lessonId: id });
   },
 
   getDocument: (id) => getLessonRepository().getLesson(id),
@@ -50,12 +55,14 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
   importFromJson: async (json) => {
     const lesson = parseLesson(json);
     await getLessonRepository().saveLesson(lesson);
+    publishLessonEvent({ type: 'saved', lessonId: lesson.id, updatedAt: lesson.updatedAt });
     return lesson;
   },
 
   newFromDocument: async (source, options) => {
     const lesson = newLessonFrom(source, options);
     await getLessonRepository().saveLesson(lesson);
+    publishLessonEvent({ type: 'saved', lessonId: lesson.id, updatedAt: lesson.updatedAt });
     await get().refresh();
     return lesson;
   },

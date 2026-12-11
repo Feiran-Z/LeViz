@@ -1,11 +1,17 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createClassRoster } from '../domain/classRoster';
 import { createCanvasNode, createLesson } from '../domain/lesson';
+import { serializeLesson } from '../domain/serialize';
 import { generateGroups } from '../domain/grouping';
+import type { Lesson } from '../domain/types';
+import { getTabSourceId } from '../lib/lessonChannel';
+import type { RecoveryDraft } from '../lib/recoveryDraft';
 import { setLessonRepository } from '../repositories';
+import { LessonConflictError } from '../repositories/errors';
 import type { LessonRepository } from '../repositories/types';
 import {
   hasUnsavedLessonChanges,
+  lessonWrites,
   shouldPersistLesson,
   useLessonStore,
 } from './lessonStore';
@@ -41,11 +47,23 @@ const repository: LessonRepository = {
   deleteLesson: async () => {},
 };
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   releaseSave = null;
   savedLessonTitle = null;
   setLessonRepository(repository);
   useLessonStore.getState().hydrate(createLesson('Initial'), 'ready');
+});
+
+afterEach(async () => {
+  await lessonWrites.idle();
 });
 
 describe('lessonStore.save', () => {
@@ -221,6 +239,7 @@ describe('lessonStore.save', () => {
   });
 
   it('does not resurrect a lesson closed while the write is in flight', async () => {
+    useLessonStore.getState().setTitle('Edited');
     const saving = useLessonStore.getState().save();
     useLessonStore.getState().hydrate(null, 'idle');
     releaseSave?.();
@@ -360,5 +379,387 @@ describe('lessonStore saved revisions', () => {
     useRosterStore.getState().load([]);
     useLessonStore.getState().hydrate(createLesson('New lesson'), 'ready');
     expect(shouldPersistLesson()).toBe(false);
+  });
+});
+
+describe('lessonStore serialized save', () => {
+  it('does not call the repository when there is nothing to save', async () => {
+    let calls = 0;
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        calls += 1;
+        return lesson;
+      },
+    });
+
+    await useLessonStore.getState().save();
+    expect(calls).toBe(0);
+  });
+
+  it('serializes overlapping saves and ends with the newest title', async () => {
+    const writes: string[] = [];
+    const gate = deferred();
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        writes.push(lesson.title);
+        if (writes.length === 1) await gate.promise;
+        return lesson;
+      },
+    });
+
+    useLessonStore.getState().setTitle('First');
+    const first = useLessonStore.getState().save();
+    useLessonStore.getState().setTitle('Second');
+    const second = useLessonStore.getState().save();
+
+    gate.resolve();
+    await Promise.all([first, second]);
+
+    expect(writes).toEqual(['First', 'Second']);
+    expect(hasUnsavedLessonChanges()).toBe(false);
+  });
+
+  it('does not adopt a save that finishes after another session starts', async () => {
+    const gate = deferred();
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        await gate.promise;
+        return lesson;
+      },
+    });
+    const before = useLessonStore.getState().lastSavedAt;
+
+    useLessonStore.getState().setTitle('Edited');
+    const saving = useLessonStore.getState().save();
+    useLessonStore.getState().beginLoad();
+    gate.resolve();
+    await saving;
+
+    expect(useLessonStore.getState().saveState).toBe('idle');
+    expect(useLessonStore.getState().lastSavedAt).toBe(before);
+  });
+
+  it('blocks persistence while the session is discarding', async () => {
+    let calls = 0;
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        calls += 1;
+        return lesson;
+      },
+    });
+
+    useLessonStore.getState().setTitle('Edited');
+    useLessonStore.getState().setDiscarding(true);
+    expect(shouldPersistLesson()).toBe(false);
+
+    await useLessonStore.getState().save();
+    expect(calls).toBe(0);
+
+    useLessonStore.getState().setDiscarding(false);
+    expect(shouldPersistLesson()).toBe(true);
+  });
+});
+
+describe('lessonStore conflict handling', () => {
+  it('enters conflict on a stale guard and stops retrying', async () => {
+    const initial = useLessonStore.getState().lesson!;
+    const stored = { ...initial, title: 'Other tab', updatedAt: '2026-01-02T10:00:00.000Z' };
+    let calls = 0;
+    setLessonRepository({
+      ...repository,
+      saveLesson: async () => {
+        calls += 1;
+        throw new LessonConflictError('modified', stored);
+      },
+    });
+
+    useLessonStore.getState().setTitle('Mine');
+    await useLessonStore.getState().save();
+
+    const state = useLessonStore.getState();
+    expect(state.saveState).toBe('conflict');
+    expect(state.conflict).toMatchObject({ reason: 'modified', stored });
+    expect(shouldPersistLesson()).toBe(false);
+
+    await useLessonStore.getState().save();
+    expect(calls).toBe(1);
+  });
+
+  it('passes the current base to the repository and advances it on success', async () => {
+    const initial = useLessonStore.getState().lesson!;
+    const bases: Array<string | null | undefined> = [];
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson, options) => {
+        bases.push(options?.expectedUpdatedAt);
+        return { ...lesson, updatedAt: '2026-01-01T00:00:00.001Z' };
+      },
+    });
+
+    useLessonStore.getState().setTitle('First');
+    await useLessonStore.getState().save();
+    useLessonStore.getState().setTitle('Second');
+    await useLessonStore.getState().save();
+
+    expect(bases).toEqual([initial.updatedAt, '2026-01-01T00:00:00.001Z']);
+    expect(useLessonStore.getState().syncBaseUpdatedAt).toBe('2026-01-01T00:00:00.001Z');
+  });
+
+  it('overwrites on request, rebased on the stored timestamp', async () => {
+    const initial = useLessonStore.getState().lesson!;
+    const stored = { ...initial, title: 'Other tab', updatedAt: '2026-01-02T10:00:00.000Z' };
+    const bases: Array<string | null | undefined> = [];
+    const writes: Lesson[] = [];
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson, options) => {
+        bases.push(options?.expectedUpdatedAt);
+        if (bases.length === 1) throw new LessonConflictError('modified', stored);
+        writes.push(lesson);
+        return { ...lesson, updatedAt: '2026-01-02T10:00:00.001Z' };
+      },
+    });
+
+    useLessonStore.getState().setTitle('Mine');
+    await useLessonStore.getState().save();
+    await useLessonStore.getState().resolveConflict('overwrite');
+
+    expect(bases).toEqual([initial.updatedAt, stored.updatedAt]);
+    expect(writes[0]?.title).toBe('Mine');
+    expect(Date.parse(writes[0]!.updatedAt)).toBeGreaterThan(Date.parse(stored.updatedAt));
+    const state = useLessonStore.getState();
+    expect(state.conflict).toBeNull();
+    expect(state.saveState).toBe('saved');
+    expect(state.syncBaseUpdatedAt).toBe('2026-01-02T10:00:00.001Z');
+  });
+
+  it('reloads the copy stored at click time', async () => {
+    const initial = useLessonStore.getState().lesson!;
+    const conflicted = { ...initial, title: 'Other tab', updatedAt: '2026-01-02T10:00:00.000Z' };
+    let stored: Lesson = conflicted;
+    setLessonRepository({
+      ...repository,
+      getLesson: async () => stored,
+      saveLesson: async () => {
+        throw new LessonConflictError('modified', conflicted);
+      },
+    });
+
+    useLessonStore.getState().setTitle('Mine');
+    await useLessonStore.getState().save();
+    stored = { ...conflicted, title: 'Newer at click', updatedAt: '2026-01-03T10:00:00.000Z' };
+
+    await useLessonStore.getState().resolveConflict('reload');
+
+    const state = useLessonStore.getState();
+    expect(state.lesson?.title).toBe('Newer at click');
+    expect(state.conflict).toBeNull();
+    expect(state.saveState).toBe('saved');
+  });
+
+  it('turns a deleted conflict into missing on reload', async () => {
+    setLessonRepository({
+      ...repository,
+      getLesson: async () => null,
+      saveLesson: async () => {
+        throw new LessonConflictError('deleted', null);
+      },
+    });
+
+    useLessonStore.getState().setTitle('Mine');
+    await useLessonStore.getState().save();
+    expect(useLessonStore.getState().conflict?.reason).toBe('deleted');
+
+    await useLessonStore.getState().resolveConflict('reload');
+
+    expect(useLessonStore.getState().status).toBe('missing');
+    expect(useLessonStore.getState().lesson).toBeNull();
+    expect(useLessonStore.getState().conflict).toBeNull();
+  });
+
+  it('recreates a deleted lesson under a null guard on overwrite', async () => {
+    const base = useLessonStore.getState().lesson!.updatedAt;
+    const bases: Array<string | null | undefined> = [];
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson, options) => {
+        bases.push(options?.expectedUpdatedAt);
+        if (bases.length === 1) throw new LessonConflictError('deleted', null);
+        return lesson;
+      },
+    });
+
+    useLessonStore.getState().setTitle('Mine');
+    await useLessonStore.getState().save();
+    await useLessonStore.getState().resolveConflict('overwrite');
+
+    expect(bases).toEqual([base, null]);
+    expect(useLessonStore.getState().conflict).toBeNull();
+    expect(useLessonStore.getState().saveState).toBe('saved');
+  });
+});
+
+describe('lessonStore recovery drafts', () => {
+  it('restores a draft as an explicit overwrite', async () => {
+    const drafted = createLesson('Recovered');
+    const draft: RecoveryDraft = {
+      version: 1,
+      lessonId: drafted.id,
+      title: drafted.title,
+      savedAt: '2026-12-12T10:00:00.000Z',
+      documentJson: serializeLesson(drafted),
+    };
+    const bases: Array<string | null | undefined> = [];
+    const writes: Lesson[] = [];
+    setLessonRepository({
+      ...repository,
+      getLesson: async () => null,
+      saveLesson: async (lesson, options) => {
+        bases.push(options?.expectedUpdatedAt);
+        writes.push(lesson);
+        return lesson;
+      },
+    });
+
+    useLessonStore.getState().setRecoveryDraft(draft);
+    const restored = await useLessonStore.getState().restoreRecoveryDraft();
+
+    expect(restored).toBe(true);
+    expect(bases).toEqual([null]);
+    expect(writes[0]?.title).toBe('Recovered');
+    expect(useLessonStore.getState().recoveryDraft).toBeNull();
+    expect(useLessonStore.getState().lesson?.id).toBe(drafted.id);
+    expect(useLessonStore.getState().saveState).toBe('saved');
+  });
+
+  it('keeps the draft when its restore cannot be saved', async () => {
+    const drafted = createLesson('Unsaveable');
+    setLessonRepository({
+      ...repository,
+      getLesson: async () => null,
+      saveLesson: async () => {
+        throw new Error('quota');
+      },
+    });
+    useLessonStore.getState().setRecoveryDraft({
+      version: 1,
+      lessonId: drafted.id,
+      title: drafted.title,
+      savedAt: '2026-12-12T10:00:00.000Z',
+      documentJson: serializeLesson(drafted),
+    });
+
+    const restored = await useLessonStore.getState().restoreRecoveryDraft();
+
+    expect(restored).toBe(false);
+    expect(useLessonStore.getState().saveState).toBe('error');
+    expect(useLessonStore.getState().recoveryDraft?.lessonId).toBe(drafted.id);
+  });
+
+  it('discards a draft', () => {
+    const drafted = createLesson('Discard me');
+    useLessonStore.getState().setRecoveryDraft({
+      version: 1,
+      lessonId: drafted.id,
+      title: drafted.title,
+      savedAt: '2026-12-12T10:00:00.000Z',
+      documentJson: serializeLesson(drafted),
+    });
+
+    useLessonStore.getState().discardRecoveryDraft();
+
+    expect(useLessonStore.getState().recoveryDraft).toBeNull();
+  });
+});
+
+describe('lessonStore cross-tab events', () => {
+  it('ignores events for other lessons and its own writes', () => {
+    const lessonId = useLessonStore.getState().lesson!.id;
+
+    useLessonStore.getState().applyLessonEvent({
+      type: 'saved',
+      lessonId: 'another-lesson',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      sourceId: 'other-tab',
+    });
+    expect(useLessonStore.getState().remoteUpdate).toBeNull();
+
+    useLessonStore.getState().applyLessonEvent({
+      type: 'saved',
+      lessonId,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      sourceId: getTabSourceId(),
+    });
+    expect(useLessonStore.getState().remoteUpdate).toBeNull();
+  });
+
+  it('records a remote save and a remote delete for the open lesson', () => {
+    const lessonId = useLessonStore.getState().lesson!.id;
+
+    useLessonStore.getState().applyLessonEvent({
+      type: 'saved',
+      lessonId,
+      updatedAt: '2026-01-02T10:00:00.000Z',
+      sourceId: 'other-tab',
+    });
+    expect(useLessonStore.getState().remoteUpdate).toEqual({
+      kind: 'saved',
+      updatedAt: '2026-01-02T10:00:00.000Z',
+    });
+
+    useLessonStore.getState().applyLessonEvent({
+      type: 'deleted',
+      lessonId,
+      sourceId: 'other-tab',
+    });
+    expect(useLessonStore.getState().remoteUpdate).toEqual({ kind: 'deleted' });
+  });
+
+  it('detects a stored copy that changed while the tab was hidden', async () => {
+    const lesson = useLessonStore.getState().lesson!;
+    setLessonRepository({
+      ...repository,
+      getLesson: async () => ({ ...lesson, updatedAt: '2026-01-02T10:00:00.000Z' }),
+    });
+
+    await useLessonStore.getState().checkRemoteUpdate(lesson.id);
+
+    expect(useLessonStore.getState().remoteUpdate).toEqual({
+      kind: 'saved',
+      updatedAt: '2026-01-02T10:00:00.000Z',
+    });
+  });
+
+  it('detects a deletion while hidden and ignores an unchanged record', async () => {
+    const lesson = useLessonStore.getState().lesson!;
+    setLessonRepository({ ...repository, getLesson: async () => lesson });
+
+    await useLessonStore.getState().checkRemoteUpdate(lesson.id);
+    expect(useLessonStore.getState().remoteUpdate).toBeNull();
+
+    setLessonRepository({ ...repository, getLesson: async () => null });
+    await useLessonStore.getState().checkRemoteUpdate(lesson.id);
+    expect(useLessonStore.getState().remoteUpdate).toEqual({ kind: 'deleted' });
+  });
+});
+
+describe('lessonStore storage errors', () => {
+  it('maps quota failures to an actionable message', async () => {
+    setLessonRepository({
+      ...repository,
+      saveLesson: async () => {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      },
+    });
+
+    useLessonStore.getState().setTitle('Quota');
+    await useLessonStore.getState().save();
+
+    expect(useLessonStore.getState().saveState).toBe('error');
+    expect(useLessonStore.getState().saveError).toMatch(/out of storage/i);
   });
 });

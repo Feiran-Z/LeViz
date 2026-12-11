@@ -15,12 +15,34 @@ import type {
   TextSegment,
 } from '../domain/types';
 import { activityGuidelines } from '../domain/activityGuidelines';
+import { parseLesson } from '../domain/serialize';
+import { validateLessonDocument } from '../domain/validate';
 import { getLessonRepository } from '../repositories';
+import { LessonConflictError } from '../repositories/errors';
 import { textTemplateFor, type TextTemplateId } from '../domain/textTemplates';
+import {
+  getTabSourceId,
+  publishLessonEvent,
+  type LessonEvent,
+} from '../lib/lessonChannel';
+import { clearRecoveryDraft, type RecoveryDraft } from '../lib/recoveryDraft';
+import { createSerialQueue } from '../lib/serialQueue';
+import { describeStorageError } from '../lib/storageErrors';
+import { nextUpdatedAt } from '../lib/time';
 import { useRosterStore } from './rosterStore';
 
 export type LessonStatus = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
-export type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+export type SaveState = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
+
+export interface LessonConflict {
+  reason: 'modified' | 'deleted';
+  stored: Lesson | null;
+  detectedAt: string;
+}
+
+export type RemoteUpdate =
+  | { kind: 'saved'; updatedAt: string }
+  | { kind: 'deleted' };
 
 export interface AssignmentOutcome {
   ok: boolean;
@@ -50,12 +72,30 @@ interface LessonState {
   /** Document/roster revisions captured at the last successful save. */
   savedDocRevision: number;
   savedRosterRevision: number;
+  /** Increments at every session boundary; blocks stale save adoption. */
+  sessionEpoch: number;
+  /** True while the open lesson is being deleted; blocks every write. */
+  discarding: boolean;
+  /** `updatedAt` the next guarded save expects in storage. */
+  syncBaseUpdatedAt: string | null;
+  conflict: LessonConflict | null;
+  recoveryDraft: RecoveryDraft | null;
+  remoteUpdate: RemoteUpdate | null;
 
   beginLoad: () => void;
   hydrate: (lesson: Lesson | null, status: LessonStatus, error?: string | null) => void;
-  save: () => Promise<void>;
+  save: (options?: { force?: boolean }) => Promise<void>;
   markDirty: () => void;
   setPendingSave: (pending: boolean) => void;
+  setDiscarding: (discarding: boolean) => void;
+  resolveConflict: (choice: 'reload' | 'overwrite') => Promise<void>;
+  reloadStoredLesson: () => Promise<void>;
+  setRecoveryDraft: (draft: RecoveryDraft | null) => void;
+  restoreRecoveryDraft: () => Promise<boolean>;
+  discardRecoveryDraft: () => void;
+  setRemoteUpdate: (update: RemoteUpdate | null) => void;
+  applyLessonEvent: (event: LessonEvent) => void;
+  checkRemoteUpdate: (lessonId: string) => Promise<void>;
 
   setTitle: (title: string) => void;
   setLessonDate: (date: string | null) => void;
@@ -114,6 +154,9 @@ function clampMinutes(value: number): number {
   return Math.max(0, Math.round(value));
 }
 
+/** Serializes every editor-issued lesson write in this tab. */
+export const lessonWrites = createSerialQueue();
+
 export const useLessonStore = create<LessonState>()(
   temporal(
     (set, get) => {
@@ -134,6 +177,82 @@ export const useLessonStore = create<LessonState>()(
         temporalStore.resume();
       };
 
+      /**
+       * The queued save job. It reads the store at execution time so a
+       * coalesced rerun writes the latest snapshot, and it never adopts state
+       * from a session that has since ended.
+       */
+      const writeLatestLesson = async (options: { force?: boolean } = {}) => {
+        const state = get();
+        const { lesson, status } = state;
+        if (!lesson || status !== 'ready' || state.discarding) return;
+        if (!options.force && !shouldPersistLesson()) return;
+
+        const lessonId = lesson.id;
+        const sessionEpoch = state.sessionEpoch;
+        const docRevisionAtStart = state.docRevision;
+        const rosterRevisionAtStart = useRosterStore.getState().revision;
+        const base = state.syncBaseUpdatedAt;
+        const document = currentLessonDocument();
+        if (!document) return;
+        const updated: Lesson = {
+          ...document,
+          updatedAt: nextUpdatedAt([document.updatedAt, base]),
+        };
+
+        set({ saveState: 'saving' });
+        try {
+          const saved = await getLessonRepository().saveLesson(updated, {
+            expectedUpdatedAt: base,
+          });
+          // The record changed even if this session has since moved on.
+          publishLessonEvent({ type: 'saved', lessonId, updatedAt: saved.updatedAt });
+          const current = get();
+          if (
+            current.sessionEpoch !== sessionEpoch ||
+            current.lesson?.id !== lessonId ||
+            current.status !== 'ready'
+          ) {
+            return;
+          }
+          // Never write the pre-await snapshot back over edits that landed
+          // while the write was in flight — only adopt the new timestamp.
+          // Updating updatedAt must not create an undo entry or re-trigger autosave.
+          const temporalStore = useLessonStore.temporal.getState();
+          temporalStore.pause();
+          set((latest) => ({
+            lesson: latest.lesson ? { ...latest.lesson, updatedAt: saved.updatedAt } : latest.lesson,
+            saveState: 'saved',
+            lastSavedAt: saved.updatedAt,
+            saveError: null,
+            conflict: null,
+            syncBaseUpdatedAt: saved.updatedAt,
+            savedDocRevision: docRevisionAtStart,
+            savedRosterRevision: rosterRevisionAtStart,
+          }));
+          temporalStore.resume();
+        } catch (error) {
+          const current = get();
+          if (current.sessionEpoch !== sessionEpoch || current.lesson?.id !== lessonId) return;
+          if (error instanceof LessonConflictError) {
+            set({
+              saveState: 'conflict',
+              saveError: null,
+              conflict: {
+                reason: error.reason,
+                stored: error.stored,
+                detectedAt: new Date().toISOString(),
+              },
+            });
+            return;
+          }
+          set({
+            saveState: 'error',
+            saveError: describeStorageError(error),
+          });
+        }
+      };
+
       return {
         lesson: null,
         status: 'idle',
@@ -144,17 +263,26 @@ export const useLessonStore = create<LessonState>()(
         docRevision: 0,
         savedDocRevision: 0,
         savedRosterRevision: 0,
+        sessionEpoch: 0,
+        discarding: false,
+        syncBaseUpdatedAt: null,
+        conflict: null,
+        recoveryDraft: null,
+        remoteUpdate: null,
 
         beginLoad: () =>
-          set({
+          set((state) => ({
             status: 'loading',
             saveState: 'idle',
             saveError: null,
             pendingSave: false,
-          }),
+            sessionEpoch: state.sessionEpoch + 1,
+            discarding: false,
+            remoteUpdate: null,
+          })),
 
         hydrate: (lesson, status, error = null) => {
-          set({
+          set((state) => ({
             lesson,
             status,
             saveState: lesson ? 'saved' : 'idle',
@@ -164,47 +292,17 @@ export const useLessonStore = create<LessonState>()(
             docRevision: 0,
             savedDocRevision: 0,
             savedRosterRevision: useRosterStore.getState().revision,
-          });
+            sessionEpoch: state.sessionEpoch + 1,
+            discarding: false,
+            syncBaseUpdatedAt: lesson?.updatedAt ?? null,
+            conflict: null,
+            recoveryDraft: null,
+            remoteUpdate: null,
+          }));
           useLessonStore.temporal.getState().clear();
         },
 
-        save: async () => {
-          const { lesson, status, docRevision: docRevisionAtStart } = get();
-          if (!lesson || status !== 'ready') return;
-          const rosterRevisionAtStart = useRosterStore.getState().revision;
-          const updated: Lesson = {
-            ...lesson,
-            roster: structuredClone(useRosterStore.getState().students),
-            updatedAt: new Date().toISOString(),
-          };
-          set({ saveState: 'saving' });
-          try {
-            await getLessonRepository().saveLesson(updated);
-            // The editor may have closed while the write was in flight. The
-            // write already landed; do not resurrect the cleared document.
-            if (get().lesson?.id !== updated.id || get().status !== 'ready') return;
-            // Never write the pre-await snapshot back over edits that landed
-            // while the write was in flight — only adopt the new timestamp.
-            // Updating updatedAt must not create an undo entry or re-trigger autosave.
-            const temporalStore = useLessonStore.temporal.getState();
-            temporalStore.pause();
-            set((state) => ({
-              lesson: state.lesson ? { ...state.lesson, updatedAt: updated.updatedAt } : state.lesson,
-              saveState: 'saved',
-              lastSavedAt: updated.updatedAt,
-              saveError: null,
-              savedDocRevision: docRevisionAtStart,
-              savedRosterRevision: rosterRevisionAtStart,
-            }));
-            temporalStore.resume();
-          } catch (error) {
-            if (get().lesson?.id !== updated.id) return;
-            set({
-              saveState: 'error',
-              saveError: error instanceof Error ? error.message : 'Save failed.',
-            });
-          }
-        },
+        save: (options) => lessonWrites.request(() => writeLatestLesson(options)),
 
         markDirty: () =>
           set((state) => ({
@@ -212,6 +310,131 @@ export const useLessonStore = create<LessonState>()(
           })),
 
         setPendingSave: (pending) => set({ pendingSave: pending }),
+
+        setDiscarding: (discarding) => set({ discarding }),
+
+        resolveConflict: async (choice) => {
+          const { conflict } = get();
+          if (!conflict) return;
+          if (choice === 'reload') {
+            await get().reloadStoredLesson();
+            return;
+          }
+          // Explicitly rebase onto the other writer's version, then force a
+          // write even if the local revisions look clean.
+          set({
+            conflict: null,
+            syncBaseUpdatedAt: conflict.stored?.updatedAt ?? null,
+          });
+          await get().save({ force: true });
+        },
+
+        reloadStoredLesson: async () => {
+          const lesson = get().lesson;
+          if (!lesson) return;
+          const lessonId = lesson.id;
+          const sessionEpoch = get().sessionEpoch;
+          try {
+            // Re-read at click time: the copy captured with the conflict may
+            // already be older than what is stored now.
+            const stored = await getLessonRepository().getLesson(lessonId);
+            const current = get();
+            if (current.sessionEpoch !== sessionEpoch || current.lesson?.id !== lessonId) return;
+            if (!stored) {
+              useRosterStore.getState().load([]);
+              current.hydrate(null, 'missing');
+              return;
+            }
+            const normalized = validateLessonDocument(stored);
+            useRosterStore.getState().load(normalized.roster);
+            current.hydrate(normalized, 'ready');
+          } catch (cause) {
+            const current = get();
+            if (current.sessionEpoch !== sessionEpoch || current.lesson?.id !== lessonId) return;
+            set({
+              saveState: 'error',
+              saveError: cause instanceof Error ? cause.message : 'Could not reload the lesson.',
+            });
+          }
+        },
+
+        setRecoveryDraft: (draft) => set({ recoveryDraft: draft }),
+
+        restoreRecoveryDraft: async () => {
+          const draft = get().recoveryDraft;
+          if (!draft) return false;
+          const document = parseLesson(draft.documentJson);
+          const stored = await getLessonRepository().getLesson(draft.lessonId);
+          useRosterStore.getState().load(document.roster);
+          get().hydrate(document, 'ready');
+          set({
+            syncBaseUpdatedAt: stored?.updatedAt ?? null,
+            // Keep the banner until the save proves the content durable;
+            // hydrate cleared it while replacing the open document.
+            recoveryDraft: draft,
+          });
+          // hydrate resets revisions to clean; restoring must still write.
+          get().markDirty();
+          await get().save({ force: true });
+          // Only a durable restore retires the draft. A conflicting or failed
+          // save keeps it so the edits are still recoverable.
+          const saved = get().saveState === 'saved';
+          if (saved) {
+            set({ recoveryDraft: null });
+            clearRecoveryDraft(draft.lessonId);
+          }
+          return saved;
+        },
+
+        discardRecoveryDraft: () => {
+          const draft = get().recoveryDraft;
+          if (!draft) return;
+          clearRecoveryDraft(draft.lessonId);
+          set({ recoveryDraft: null });
+        },
+
+        setRemoteUpdate: (update) => set({ remoteUpdate: update }),
+
+        applyLessonEvent: (event) => {
+          const state = get();
+          if (state.status !== 'ready' || state.lesson?.id !== event.lessonId) return;
+          // BroadcastChannel does not echo to the posting context, but a tab
+          // must never react to its own identity.
+          if (event.sourceId === getTabSourceId()) return;
+          set({
+            remoteUpdate:
+              event.type === 'saved'
+                ? { kind: 'saved', updatedAt: event.updatedAt }
+                : { kind: 'deleted' },
+          });
+        },
+
+        checkRemoteUpdate: async (lessonId) => {
+          const state = get();
+          if (state.status !== 'ready' || state.lesson?.id !== lessonId) return;
+          const sessionEpoch = state.sessionEpoch;
+          const base = state.syncBaseUpdatedAt;
+          try {
+            const stored = await getLessonRepository().getLesson(lessonId);
+            const current = get();
+            if (
+              current.status !== 'ready' ||
+              current.lesson?.id !== lessonId ||
+              current.sessionEpoch !== sessionEpoch
+            ) {
+              return;
+            }
+            if (!stored) {
+              set({ remoteUpdate: { kind: 'deleted' } });
+              return;
+            }
+            if (stored.updatedAt !== base) {
+              set({ remoteUpdate: { kind: 'saved', updatedAt: stored.updatedAt } });
+            }
+          } catch {
+            // A storage failure will surface on the next save.
+          }
+        },
 
         setTitle: (title) => mutate((lesson) => ({ ...lesson, title })),
         setLessonDate: (date) => mutate((lesson) => ({ ...lesson, lessonDate: date })),
@@ -544,7 +767,12 @@ export function hasUnsavedLessonChanges(): boolean {
 /** The one rule shared by autosave and close: write only when it matters. */
 export function shouldPersistLesson(): boolean {
   const state = useLessonStore.getState();
-  return state.status === 'ready' && (state.saveState === 'error' || hasUnsavedLessonChanges());
+  return (
+    state.status === 'ready' &&
+    !state.discarding &&
+    state.saveState !== 'conflict' &&
+    (state.saveState === 'error' || hasUnsavedLessonChanges())
+  );
 }
 
 /** Compose the full document (lesson metadata/segments + roster store). */

@@ -1,10 +1,14 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLesson } from '../domain/lesson';
+import { parseLesson } from '../domain/serialize';
 import type { Lesson } from '../domain/types';
+import { registerFlush } from '../lib/flushRegistry';
+import { memoryStorage } from '../lib/memoryStorage.test-utils';
+import { readRecoveryDraft, stashRecoveryDraft } from '../lib/recoveryDraft';
 import { setLessonRepository } from '../repositories';
 import type { LessonRepository } from '../repositories/types';
 import { closeLesson, openLesson } from './lessonSession';
-import { useLessonStore } from './lessonStore';
+import { lessonWrites, useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
 let saveCount = 0;
@@ -19,11 +23,24 @@ const repository: LessonRepository = {
   deleteLesson: async () => {},
 };
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   saveCount = 0;
   setLessonRepository(repository);
   useRosterStore.getState().load([]);
   useLessonStore.getState().hydrate(createLesson('Teach close'), 'ready');
+});
+
+afterEach(async () => {
+  await lessonWrites.idle();
+  vi.unstubAllGlobals();
 });
 
 describe('openLesson', () => {
@@ -39,12 +56,45 @@ describe('openLesson', () => {
     expect(useLessonStore.getState().status).toBe('error');
     expect(useLessonStore.getState().saveError).toMatch(/damaged/);
   });
+
+  it('waits for a pending save before loading the next lesson', async () => {
+    const gate = deferred();
+    const events: string[] = [];
+    let getCalls = 0;
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        events.push('save:start');
+        await gate.promise;
+        events.push('save:end');
+        return lesson;
+      },
+      getLesson: async () => {
+        getCalls += 1;
+        events.push('get');
+        return null;
+      },
+    });
+
+    useLessonStore.getState().setTitle('Edited');
+    const saving = useLessonStore.getState().save();
+    const opening = openLesson('next');
+
+    await Promise.resolve();
+    expect(getCalls).toBe(0);
+    expect(useLessonStore.getState().status).toBe('ready');
+
+    gate.resolve();
+    await Promise.all([saving, opening]);
+
+    expect(events).toEqual(['save:start', 'save:end', 'get']);
+    expect(useLessonStore.getState().status).toBe('missing');
+  });
 });
 
 describe('closeLesson', () => {
   it('can close without saving', async () => {
-    closeLesson({ save: false });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await closeLesson({ save: false });
 
     expect(saveCount).toBe(0);
     expect(useLessonStore.getState().lesson).toBeNull();
@@ -52,16 +102,14 @@ describe('closeLesson', () => {
 
   it('never saves on close when asked not to, even with edits', async () => {
     useLessonStore.getState().setTitle('Edited');
-    closeLesson({ save: false });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await closeLesson({ save: false });
 
     expect(saveCount).toBe(0);
     expect(useLessonStore.getState().lesson).toBeNull();
   });
 
   it('does not save when the lesson was opened and closed without edits', async () => {
-    closeLesson();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await closeLesson();
 
     expect(saveCount).toBe(0);
     expect(useLessonStore.getState().lesson).toBeNull();
@@ -69,8 +117,7 @@ describe('closeLesson', () => {
 
   it('saves when the lesson was edited', async () => {
     useLessonStore.getState().setTitle('Edited');
-    closeLesson();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await closeLesson();
 
     expect(saveCount).toBeGreaterThan(0);
     expect(useLessonStore.getState().lesson).toBeNull();
@@ -78,10 +125,121 @@ describe('closeLesson', () => {
 
   it('saves roster-only edits', async () => {
     useRosterStore.getState().addStudent('Ada');
-    closeLesson();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await closeLesson();
 
     expect(saveCount).toBeGreaterThan(0);
     expect(useLessonStore.getState().lesson).toBeNull();
+  });
+
+  it('flushes registered editors before saving on close', async () => {
+    const titles: string[] = [];
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        saveCount += 1;
+        titles.push(lesson.title);
+        return lesson;
+      },
+    });
+    const unregister = registerFlush(() => {
+      useLessonStore.getState().setTitle('Flushed on close');
+    });
+
+    await closeLesson();
+    unregister();
+    await Promise.resolve();
+
+    expect(titles).toEqual(['Flushed on close']);
+    expect(useLessonStore.getState().lesson).toBeNull();
+  });
+});
+
+describe('recovery drafts', () => {
+  it('stashes a draft when the close-save fails', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const lesson = useLessonStore.getState().lesson!;
+    setLessonRepository({
+      ...repository,
+      saveLesson: async () => {
+        throw new Error('quota');
+      },
+    });
+    useLessonStore.getState().setTitle('Unsaved text');
+    useRosterStore.getState().addStudent('Ada');
+
+    await closeLesson();
+
+    expect(useLessonStore.getState().lesson).toBeNull();
+    const draft = readRecoveryDraft(lesson.id, storage);
+    expect(draft).not.toBeNull();
+    const recovered = parseLesson(draft!.documentJson);
+    expect(recovered.title).toBe('Unsaved text');
+    expect(recovered.roster.some((student) => student.name === 'Ada')).toBe(true);
+  });
+
+  it('stashes the closing document when a failed save races a new lesson', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const lesson = useLessonStore.getState().lesson!;
+    const gate = deferred();
+    setLessonRepository({
+      ...repository,
+      saveLesson: async () => {
+        await gate.promise;
+        throw new Error('quota');
+      },
+      getLesson: async () => null,
+    });
+    useLessonStore.getState().setTitle('Unsaved before navigating');
+    useRosterStore.getState().addStudent('Ada');
+
+    const closing = closeLesson();
+    const opening = openLesson('next');
+    gate.resolve();
+    await Promise.all([closing, opening]);
+
+    const draft = readRecoveryDraft(lesson.id, storage);
+    expect(draft).not.toBeNull();
+    const recovered = parseLesson(draft!.documentJson);
+    expect(recovered.title).toBe('Unsaved before navigating');
+    expect(recovered.roster.some((student) => student.name === 'Ada')).toBe(true);
+    expect(useLessonStore.getState().status).toBe('missing');
+  });
+
+  it('keeps an unrestored draft after a clean close', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const lesson = useLessonStore.getState().lesson!;
+    stashRecoveryDraft(lesson, storage);
+
+    await closeLesson();
+
+    expect(readRecoveryDraft(lesson.id, storage)).not.toBeNull();
+  });
+
+  it('exposes a draft when opening its lesson', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const lesson = createLesson('Drafted');
+    stashRecoveryDraft(lesson, storage);
+    setLessonRepository({ ...repository, getLesson: async () => lesson });
+
+    await openLesson(lesson.id);
+
+    expect(useLessonStore.getState().recoveryDraft?.lessonId).toBe(lesson.id);
+  });
+
+  it('exposes a draft when the stored lesson is missing', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const lesson = createLesson('Gone but drafted');
+    stashRecoveryDraft(lesson, storage);
+    setLessonRepository({ ...repository, getLesson: async () => null });
+
+    await openLesson(lesson.id);
+
+    expect(useLessonStore.getState().status).toBe('missing');
+    expect(useLessonStore.getState().recoveryDraft?.lessonId).toBe(lesson.id);
   });
 });

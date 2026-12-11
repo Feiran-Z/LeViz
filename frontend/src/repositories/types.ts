@@ -1,5 +1,13 @@
 import type { ClassRoster, Lesson, LessonSummary } from '../domain/types';
 
+export interface SaveLessonOptions {
+  /**
+   * `undefined` = unconditional write; a string = expect this `updatedAt`;
+   * `null` = expect no stored record (used to recreate a deleted lesson).
+   */
+  expectedUpdatedAt?: string | null;
+}
+
 /**
  * The persistence contract. Every implementation (IndexedDB in Phase 1,
  * PocketBase in Phase 2) must pass the same shared contract test suite.
@@ -7,7 +15,7 @@ import type { ClassRoster, Lesson, LessonSummary } from '../domain/types';
 export interface LessonRepository {
   listLessons(): Promise<LessonSummary[]>;
   getLesson(id: string): Promise<Lesson | null>;
-  saveLesson(lesson: Lesson): Promise<Lesson>;
+  saveLesson(lesson: Lesson, options?: SaveLessonOptions): Promise<Lesson>;
   deleteLesson(id: string): Promise<void>;
 }
 

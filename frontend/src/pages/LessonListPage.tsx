@@ -29,6 +29,11 @@ import type { Lesson, LessonSummary } from '../domain/types';
 import { useThemeToggle } from '../hooks/useTheme';
 import { downloadText, readFileAsText } from '../lib/download';
 import { formatMinutes, formatShortDate, formatTimestamp, slugify } from '../lib/format';
+import {
+  listRecoveryDrafts,
+  subscribeRecoveryDrafts,
+  type RecoveryDraft,
+} from '../lib/recoveryDraft';
 import { requestPersistentStorage } from '../lib/storage';
 import { useClassRosterStore } from '../stores/classRosterStore';
 import { useLibraryStore } from '../stores/libraryStore';
@@ -79,6 +84,7 @@ export function LessonListPage() {
   const [classesOpen, setClassesOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recoveryDrafts, setRecoveryDrafts] = useState<RecoveryDraft[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -90,6 +96,12 @@ export function LessonListPage() {
   useEffect(() => {
     void refreshClasses();
   }, [refreshClasses]);
+
+  useEffect(() => {
+    const refreshDrafts = () => setRecoveryDrafts(listRecoveryDrafts());
+    refreshDrafts();
+    return subscribeRecoveryDrafts(refreshDrafts);
+  }, []);
 
   useEffect(() => {
     const raw = searchParams.get('class');
@@ -330,6 +342,30 @@ export function LessonListPage() {
             </div>
           </div>
         </div>
+
+        {recoveryDrafts.length > 0 ? (
+          <div className="card mb-6 border-warning/30 p-3 text-[12px] text-warning" role="status">
+            <p className="flex items-center gap-1.5 font-medium">
+              <Icon name="warning" size={13} />
+              {recoveryDrafts.length === 1
+                ? 'A recovery draft is available'
+                : `${recoveryDrafts.length} recovery drafts are available`}
+            </p>
+            <ul className="mt-1.5 flex flex-col gap-1">
+              {recoveryDrafts.map((draft) => (
+                <li key={draft.lessonId} className="text-secondary">
+                  <Link
+                    to={`/lessons/${draft.lessonId}`}
+                    className="font-medium text-warning underline"
+                  >
+                    {draft.title || 'Untitled lesson'}
+                  </Link>{' '}
+                  — open it to restore or discard the draft.
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
 
         {error ? (
           <div className="card mb-6 border-danger/30 p-4 text-sm text-danger" role="alert">

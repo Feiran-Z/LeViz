@@ -34,6 +34,17 @@ function SaveIndicator() {
       </button>
     );
   }
+  if (saveState === 'conflict') {
+    return (
+      <span
+        className="flex items-center gap-1 text-[11px] text-warning"
+        title="This lesson changed in another tab"
+      >
+        <Icon name="warning" size={12} />
+        Conflict
+      </span>
+    );
+  }
   if (pendingSave) {
     return <span className="text-[11px] text-secondary">Unsaved changes</span>;
   }

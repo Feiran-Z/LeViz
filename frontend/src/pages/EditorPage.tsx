@@ -6,6 +6,9 @@ import {
 } from '../components/library/NewFromLessonDialog';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Icon } from '../components/ui/Icons';
+import { RecoveryDraftBanner } from '../components/layout/RecoveryDraftBanner';
+import { RemoteUpdateBanner } from '../components/layout/RemoteUpdateBanner';
+import { SaveConflictBanner } from '../components/layout/SaveConflictBanner';
 import { SaveFailureBanner } from '../components/layout/SaveFailureBanner';
 import { TopBar } from '../components/layout/TopBar';
 import { RightPanel } from '../components/panels/RightPanel';
@@ -18,8 +21,9 @@ import { LAYOUT_TEMPLATES } from '../domain/templates';
 import { TEXT_TEMPLATES } from '../domain/textTemplates';
 import type { Lesson } from '../domain/types';
 import { currentLessonDocument, lessonTotalMinutes, useLessonStore } from '../stores/lessonStore';
-import { openLesson } from '../stores/lessonSession';
+import { closeLesson, openLesson } from '../stores/lessonSession';
 import { useLessonDocument } from '../hooks/useLessonDocument';
+import { useLessonSync } from '../hooks/useLessonSync';
 import { useLibraryStore } from '../stores/libraryStore';
 import { useRosterStore } from '../stores/rosterStore';
 import { useUiStore } from '../stores/uiStore';
@@ -159,13 +163,21 @@ export function EditorPage() {
 
   useUndoRedoHotkeys();
   useLessonDocument(lessonId, { saveOnClose: true });
+  useLessonSync(lessonId);
 
   useEffect(() => {
     document.title = lesson ? `${lesson.title} · LeViz` : 'LeViz';
   }, [lesson?.title]);
 
   useEffect(() => {
-    if (!pendingSave && saveState !== 'saving' && saveState !== 'error') return undefined;
+    if (
+      !pendingSave &&
+      saveState !== 'saving' &&
+      saveState !== 'error' &&
+      saveState !== 'conflict'
+    ) {
+      return undefined;
+    }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = '';
@@ -206,12 +218,18 @@ export function EditorPage() {
 
   const handleDeleteLesson = async () => {
     if (!lessonId) return;
+    // Block every write before the delete starts: a pending autosave timer
+    // must not recreate the record while the delete request is in flight.
+    useLessonStore.getState().setDiscarding(true);
     try {
       await removeLesson(lessonId);
       setDeleteOpen(false);
       notify('Lesson deleted.', 'info');
+      // Close without saving so the route unmount cannot write it back.
+      await closeLesson({ save: false });
       navigate('/');
     } catch (cause) {
+      useLessonStore.getState().setDiscarding(false);
       notify(cause instanceof Error ? cause.message : 'Could not delete lesson.', 'error');
     }
   };
@@ -238,7 +256,11 @@ export function EditorPage() {
     import.meta.env.DEV &&
     new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('crash');
 
-  if (status === 'loading' || status === 'idle') {
+  if (
+    status === 'loading' ||
+    status === 'idle' ||
+    (status === 'ready' && (!lesson || lesson.id !== lessonId))
+  ) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 bg-page">
         <div className="h-8 w-8 animate-pulse rounded-md bg-surface" />
@@ -249,35 +271,41 @@ export function EditorPage() {
 
   if (status === 'missing') {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-page px-6 text-center">
-        <p className="section-label">Not found</p>
-        <h1 className="text-xl font-semibold">This lesson is not in this browser</h1>
-        <p className="max-w-sm text-sm text-secondary">
-          It may have been deleted, or it lives in a different browser profile. Import a JSON export to restore it.
-        </p>
-        <Link to="/" className="btn btn-secondary mt-2">
-          Back to lessons
-        </Link>
+      <div className="flex h-full flex-col bg-page">
+        <RecoveryDraftBanner />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+          <p className="section-label">Not found</p>
+          <h1 className="text-xl font-semibold">This lesson is not in this browser</h1>
+          <p className="max-w-sm text-sm text-secondary">
+            It may have been deleted, or it lives in a different browser profile. Import a JSON export to restore it.
+          </p>
+          <Link to="/" className="btn btn-secondary mt-2">
+            Back to lessons
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (status === 'error' || !lesson) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 bg-page px-6 text-center">
-        <p className="flex items-center gap-2 text-sm text-danger">
-          <Icon name="warning" size={16} />
-          {saveError ?? 'The lesson could not be loaded.'}
-        </p>
-        <div className="flex gap-2">
-          <Link to="/" className="btn btn-secondary">
-            Back to lessons
-          </Link>
-          {lessonId ? (
-            <button type="button" className="btn btn-primary" onClick={() => void openLesson(lessonId)}>
-              Try again
-            </button>
-          ) : null}
+      <div className="flex h-full flex-col bg-page">
+        <RecoveryDraftBanner />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+          <p className="flex items-center gap-2 text-sm text-danger">
+            <Icon name="warning" size={16} />
+            {saveError ?? 'The lesson could not be loaded.'}
+          </p>
+          <div className="flex gap-2">
+            <Link to="/" className="btn btn-secondary">
+              Back to lessons
+            </Link>
+            {lessonId ? (
+              <button type="button" className="btn btn-primary" onClick={() => void openLesson(lessonId)}>
+                Try again
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
     );
@@ -294,6 +322,9 @@ export function EditorPage() {
         onRequestNewFrom={handleRequestNewFrom}
       />
       <SaveFailureBanner />
+      <SaveConflictBanner />
+      <RecoveryDraftBanner />
+      <RemoteUpdateBanner />
 
       {viewMode === 'overview' ? (
         <LessonOverview />

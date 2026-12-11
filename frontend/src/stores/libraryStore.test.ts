@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLesson } from '../domain/lesson';
 import type { Lesson, LessonSummary } from '../domain/types';
+import { memoryStorage } from '../lib/memoryStorage.test-utils';
+import { readRecoveryDraft, stashRecoveryDraft } from '../lib/recoveryDraft';
 import { setLessonRepository } from '../repositories';
 import type { LessonRepository } from '../repositories/types';
 import { useLibraryStore } from './libraryStore';
@@ -36,6 +38,23 @@ beforeEach(() => {
   saved = [];
   setLessonRepository(repository());
   useLibraryStore.setState({ summaries: null, error: null });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('libraryStore.remove', () => {
+  it('deletes the lesson and clears its recovery draft', async () => {
+    const storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    const lesson = createLesson('Delete me');
+    stashRecoveryDraft(lesson, storage);
+
+    await useLibraryStore.getState().remove(lesson.id);
+
+    expect(readRecoveryDraft(lesson.id, storage)).toBeNull();
+  });
 });
 
 describe('libraryStore.newFromDocument', () => {

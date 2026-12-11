@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { RouteFallback } from './components/layout/RouteFallback';
+import { StorageLifecycleBanner } from './components/layout/StorageLifecycleBanner';
 import { Toasts } from './components/ui/Toasts';
 import { useAutosave } from './hooks/useAutosave';
 import { useThemeEffect } from './hooks/useTheme';
@@ -23,6 +24,7 @@ export default function App() {
 
   return (
     <>
+      <StorageLifecycleBanner />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
           <Route path="/" element={<LessonListPage />} />
