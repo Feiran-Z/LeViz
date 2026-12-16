@@ -61,6 +61,7 @@ npm test           # Vitest
 npm run typecheck  # tsc -b --force
 npm run build      # production build under /LeViz/
 npm run preview    # serve the production build at http://localhost:4173/LeViz/
+npm run verify     # typecheck, tests, build, and bundle budget (what CI runs)
 ```
 
 Routing uses `HashRouter` because GitHub Pages has no SPA rewrites; shared lesson
@@ -71,9 +72,14 @@ for the browser tab session. Set `VITE_PREVIEW_GATE=false` to build without it.
 
 ## Deployment
 
-Pushing to `main` runs `.github/workflows/deploy-pages.yml`: it installs, tests,
-builds `frontend/`, and deploys `frontend/dist` to GitHub Pages. The workflow can
-also be run manually from the Actions tab.
+`.github/workflows/ci.yml` runs the `verify` job (typecheck, tests, production
+build, and bundle check) on every pull request and on pushes to `main`. A pull
+request is checked without deploying.
+
+When `verify` succeeds on `main`, the same workflow deploys the exact
+`frontend/dist` artifact that was verified to GitHub Pages. The workflow can
+also be run manually from the Actions tab: choose `main` to verify and deploy,
+or any other ref to verify only.
 
 Project documentation lives in `.claude/documentation/`.
 
@@ -85,7 +91,7 @@ frontend/        Vite + React 19 + TypeScript SPA
   src/stores/    Zustand state and class session use cases
   src/canvas/    Konva classroom canvas
   src/components/segments, panels, overview, classes, teach, engagement, pilot
-.github/         Pages deployment workflow
+.github/         CI and Pages deployment workflow
 docs/            deployment and planning notes
 ```
 
