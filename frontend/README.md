@@ -24,6 +24,7 @@ Requires Node ≥ 20 (verified on v25.8.1) and npm.
 | `npm run preview` | Serve the built `dist/` locally |
 | `npm test` | Vitest: domain, serialization, geometry, repository contract |
 | `npm run typecheck` | Strict TypeScript build check |
+| `npm run verify` | Typecheck, tests, production build, and bundle budget (what CI runs) |
 
 ## What is implemented
 
@@ -109,8 +110,7 @@ continues with IndexedDB.
 ## Verification
 
 ```bash
-npm test                                   # 66 unit/contract tests
-npm run build                              # strict TS + production build
+npm run verify                             # typecheck + tests + build + bundle budget
 node .claude/skills/run-leviz-frontend/driver.mjs --flow lesson
 ```
 
