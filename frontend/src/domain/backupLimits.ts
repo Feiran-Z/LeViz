@@ -6,6 +6,8 @@
 
 export const MAX_LESSON_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_WORKSPACE_FILE_BYTES = 25 * 1024 * 1024;
+/** AI lesson drafts are a compact interchange format, not a full lesson. */
+export const MAX_LESSON_BRIEF_BYTES = 1 * 1024 * 1024;
 
 export type BackupKind = 'lesson' | 'workspace';
 
