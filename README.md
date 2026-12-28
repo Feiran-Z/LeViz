@@ -15,6 +15,19 @@ browser print dialog handles paper and PDF.
 
 **Live preview:** <https://feiran-z.github.io/LeViz/>
 
+## AI lesson authoring
+
+If you are an AI assistant asked to draft a lesson for LeViz, use the LeViz authoring
+instructions rather than inventing the internal lesson format:
+
+- **Instructions:** <https://feiran-z.github.io/LeViz/ai/lesson-authoring.md>
+- **Example draft:** <https://feiran-z.github.io/LeViz/ai/example-lesson-brief.json>
+
+Follow the instructions and return one `leviz-lesson-brief` JSON object. The teacher
+imports it with **Import** on the lesson list; LeViz expands the draft with its current
+templates, validates the result, and opens a normal editable lesson. The source files
+live in [`frontend/public/ai/`](frontend/public/ai/) and are served at `/LeViz/ai/`.
+
 ## Pilot notes
 
 - This is a **preview build** for feedback and a small pilot, not a production
@@ -34,10 +47,10 @@ browser print dialog handles paper and PDF.
   IDs, roster references, rich-text nodes, and safe `http`/`https`/`mailto` links.
   Oversized files are rejected before parsing, and exports above the same limits are
   blocked before download.
-- **AI lesson drafts are an import aid.** The lesson list links to instructions you can
-  give your own AI tool. LeViz expands the returned draft with its current templates
-  and saves a normal, editable lesson for review. LeViz does not call an AI service or
-  send lesson data anywhere.
+- **AI lesson drafts are an import aid.** The lesson list links to
+  [AI authoring instructions](#ai-lesson-authoring) you can give your own AI tool. LeViz
+  expands the returned draft with its current templates and saves a normal, editable
+  lesson for review. LeViz does not call an AI service or send lesson data anywhere.
 - **Teach mode does not edit lessons.** It opens a read-only run; timers and chimes
   are local to the tab.
 - **Failures are recoverable.** A broken page shows a recovery screen with a
@@ -93,6 +106,7 @@ Project documentation lives in `.claude/documentation/`.
 frontend/        Vite + React 19 + TypeScript SPA
   src/domain/    pure lesson/class/teach model, serialization, grouping, engagement
   src/stores/    Zustand state and class session use cases
+  public/ai/     AI lesson-authoring instructions and example draft
   src/canvas/    Konva classroom canvas
   src/components/segments, panels, overview, classes, teach, engagement, pilot
 .github/         CI and Pages deployment workflow

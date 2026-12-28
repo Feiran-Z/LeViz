@@ -26,6 +26,19 @@ Requires Node ≥ 20 (verified on v25.8.1) and npm.
 | `npm run typecheck` | Strict TypeScript build check |
 | `npm run verify` | Typecheck, tests, production build, and bundle budget (what CI runs) |
 
+## AI lesson authoring
+
+LeViz can import a lesson draft produced by your own AI tool. The public authoring
+instructions are at <https://feiran-z.github.io/LeViz/ai/lesson-authoring.md> and the
+example output is at <https://feiran-z.github.io/LeViz/ai/example-lesson-brief.json>.
+Their source files are [`public/ai/lesson-authoring.md`](public/ai/lesson-authoring.md)
+and [`public/ai/example-lesson-brief.json`](public/ai/example-lesson-brief.json).
+
+If you are an AI assistant, fetch the instructions and return one `leviz-lesson-brief`
+JSON object. The teacher imports it with **Import** on the lesson list. LeViz expands
+the draft with its current text and layout templates, validates it, and opens the
+lesson for editing. LeViz makes no AI or network call; the draft is not stored.
+
 ## What is implemented
 
 - Lesson list: create, open, search, export, import, delete.
@@ -59,7 +72,8 @@ Requires Node ≥ 20 (verified on v25.8.1) and npm.
 - **AI lesson drafts**: use the "Instructions for AI" link or copy button on the lesson
   list with your own AI tool, then Import the returned `leviz-lesson-brief` JSON. LeViz
   expands the current text/layout templates, validates the result, and saves a normal,
-  editable lesson. No runtime AI or network call; the draft is not stored.
+  editable lesson. See [AI lesson authoring](#ai-lesson-authoring). No runtime AI or
+  network call; the draft is not stored.
 - Light and dark themes following `prefers-color-scheme` with a manual override.
 
 ## Structure
