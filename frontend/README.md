@@ -56,13 +56,18 @@ Requires Node ≥ 20 (verified on v25.8.1) and npm.
   rendered text, room schematics, instructions, annotations, and every student
   assignment by seat/station (even unannotated stations) — plus print support.
 - Export/import: versioned JSON (`.leviz.json`) with lossless round-trip.
+- **AI lesson drafts**: use the "Instructions for AI" link or copy button on the lesson
+  list with your own AI tool, then Import the returned `leviz-lesson-brief` JSON. LeViz
+  expands the current text/layout templates, validates the result, and saves a normal,
+  editable lesson. No runtime AI or network call; the draft is not stored.
 - Light and dark themes following `prefers-color-scheme` with a manual override.
 
 ## Structure
 
 ```
 src/
-  domain/        pure types, grouping, templates, geometry (snap/hit-test), serialization
+  domain/        pure types, grouping, templates, geometry (snap/hit-test), serialization,
+                 AI lesson-draft parsing and expansion (authoring/)
   repositories/  LessonRepository contract + IndexedDB implementation + factory
   stores/        lessonStore + rosterStore (zundo), uiStore (no history),
                  libraryStore (list ops), lessonSession (open/close orchestration)

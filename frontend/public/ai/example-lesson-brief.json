@@ -1,0 +1,56 @@
+{
+  "kind": "leviz-lesson-brief",
+  "briefVersion": 1,
+  "title": "Probability in everyday decisions",
+  "lessonDate": null,
+  "durationMin": 50,
+  "classSize": 24,
+  "segments": [
+    {
+      "kind": "text",
+      "template": "do-now",
+      "durationMin": 5,
+      "content": "## Warm-up\n\nWhich claim is most likely to be true, and why?\n\n- A: It will rain tomorrow.\n- B: A fair coin will land heads.\n\nWrite **two sentences** using *likely* or *unlikely*."
+    },
+    {
+      "kind": "layout",
+      "template": "station-rotation",
+      "title": "Station rotation: estimating likelihood",
+      "durationMin": 35,
+      "instructions": "Rotate clockwise every eight minutes. Record one sentence of evidence at each station.",
+      "notes": [
+        {
+          "nodeLabel": "Station 1",
+          "title": "Station 1: Warm-up sort",
+          "body": "Sort the six claims from least to most likely."
+        },
+        {
+          "nodeLabel": "Station 2",
+          "title": "Station 2: Spinner practice",
+          "body": "Spin the spinner 20 times and compare the results with your prediction."
+        },
+        {
+          "nodeLabel": "Station 3",
+          "title": "Station 3: Real-world data",
+          "body": "Use the table of weather data to estimate the chance of rain."
+        },
+        {
+          "nodeLabel": "Station 4",
+          "title": "Station 4: Design a fair game",
+          "body": "Design a game where two players have an equal chance of winning."
+        }
+      ],
+      "engagement": {
+        "cognitive": "high",
+        "behavioral": "medium",
+        "affective": "medium"
+      }
+    },
+    {
+      "kind": "text",
+      "template": "exit-ticket",
+      "durationMin": 10,
+      "content": "## Exit ticket\n\n1. Explain why a probability of 0 means an event is impossible.\n2. Give one real-life example where a probability helps you make a decision."
+    }
+  ]
+}

@@ -57,6 +57,40 @@ describe('libraryStore.remove', () => {
   });
 });
 
+describe('libraryStore.importFromBrief', () => {
+  it('builds, validates, and saves an AI lesson draft', async () => {
+    const lesson = await useLibraryStore.getState().importFromBrief(
+      JSON.stringify({
+        kind: 'leviz-lesson-brief',
+        briefVersion: 1,
+        title: 'AI draft',
+        durationMin: 50,
+        classSize: 20,
+        segments: [
+          {
+            kind: 'text',
+            template: 'do-now',
+            durationMin: 5,
+            content: '## Warm-up\n\nWhat do you notice?',
+          },
+        ],
+      }),
+    );
+
+    expect(lesson.title).toBe('AI draft');
+    expect(lesson.segments).toHaveLength(1);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.id).toBe(lesson.id);
+  });
+
+  it('surfaces an invalid draft without saving', async () => {
+    await expect(useLibraryStore.getState().importFromBrief('{}')).rejects.toThrow(
+      /Invalid AI lesson draft/,
+    );
+    expect(saved).toHaveLength(0);
+  });
+});
+
 describe('libraryStore.newFromDocument', () => {
   it('saves a copied lesson and refreshes the summaries', async () => {
     const source = createLesson('Original');

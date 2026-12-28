@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { buildLessonFromBrief } from '../domain/authoring/buildLessonFromBrief';
 import { createLesson } from '../domain/lesson';
 import { newLessonFrom, type NewLessonFromOptions } from '../domain/lessonCopy';
 import { parseLesson } from '../domain/serialize';
@@ -15,6 +16,7 @@ interface LibraryState {
   remove: (id: string) => Promise<void>;
   getDocument: (id: string) => Promise<Lesson | null>;
   importFromJson: (json: string) => Promise<Lesson>;
+  importFromBrief: (json: string) => Promise<Lesson>;
   newFromDocument: (source: Lesson, options: NewLessonFromOptions) => Promise<Lesson>;
 }
 
@@ -54,6 +56,13 @@ export const useLibraryStore = create<LibraryState>()((set, get) => ({
 
   importFromJson: async (json) => {
     const lesson = parseLesson(json);
+    await getLessonRepository().saveLesson(lesson);
+    publishLessonEvent({ type: 'saved', lessonId: lesson.id, updatedAt: lesson.updatedAt });
+    return lesson;
+  },
+
+  importFromBrief: async (json) => {
+    const lesson = buildLessonFromBrief(json);
     await getLessonRepository().saveLesson(lesson);
     publishLessonEvent({ type: 'saved', lessonId: lesson.id, updatedAt: lesson.updatedAt });
     return lesson;

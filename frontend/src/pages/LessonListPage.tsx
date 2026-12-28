@@ -17,6 +17,7 @@ import {
   MAX_LESSON_FILE_BYTES,
   utf8ByteLength,
 } from '../domain/backupLimits';
+import { isLessonBriefJson } from '../domain/authoring/lessonBrief';
 import {
   classFilterFromParam,
   classFilterToParam,
@@ -39,6 +40,8 @@ import { useClassRosterStore } from '../stores/classRosterStore';
 import { useLibraryStore } from '../stores/libraryStore';
 import { useUiStore } from '../stores/uiStore';
 
+const AI_INSTRUCTIONS_URL = `${import.meta.env.BASE_URL}ai/lesson-authoring.md`;
+
 function ThemeButton() {
   const { preference, cycle } = useThemeToggle();
   const label = preference === 'system' ? 'Theme: system' : preference === 'dark' ? 'Theme: dark' : 'Theme: light';
@@ -59,6 +62,7 @@ export function LessonListPage() {
   const removeLesson = useLibraryStore((state) => state.remove);
   const getDocument = useLibraryStore((state) => state.getDocument);
   const importFromJson = useLibraryStore((state) => state.importFromJson);
+  const importFromBrief = useLibraryStore((state) => state.importFromBrief);
   const createFromDocument = useLibraryStore((state) => state.newFromDocument);
   const classes = useClassRosterStore((state) => state.classes);
   const classesStatus = useClassRosterStore((state) => state.status);
@@ -84,6 +88,7 @@ export function LessonListPage() {
   const [classesOpen, setClassesOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [copyingInstructions, setCopyingInstructions] = useState(false);
   const [recoveryDrafts, setRecoveryDrafts] = useState<RecoveryDraft[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -160,10 +165,39 @@ export function LessonListPage() {
     navigate(`/lessons/${copy.id}`);
   };
 
-  const completeImport = async (json: string) => {
+  const copyInstructions = async () => {
+    setCopyingInstructions(true);
     try {
-      const lesson = await importFromJson(json);
-      notify(`Imported “${lesson.title}”.`, 'success');
+      if (!navigator.clipboard) {
+        throw new Error('Clipboard is unavailable. Open the Instructions for AI link instead.');
+      }
+      const response = await fetch(AI_INSTRUCTIONS_URL);
+      if (!response.ok) {
+        throw new Error('Could not load the AI instructions. Open the Instructions for AI link instead.');
+      }
+      await navigator.clipboard.writeText(await response.text());
+      notify('AI instructions copied.', 'success');
+    } catch (cause) {
+      notify(
+        cause instanceof Error
+          ? cause.message
+          : 'Could not copy the AI instructions. Open the Instructions for AI link instead.',
+        'error',
+      );
+    } finally {
+      setCopyingInstructions(false);
+    }
+  };
+
+  const completeImport = async (json: string, kind: 'lesson' | 'brief' = 'lesson') => {
+    try {
+      const lesson = kind === 'brief' ? await importFromBrief(json) : await importFromJson(json);
+      notify(
+        kind === 'brief'
+          ? 'AI lesson draft imported. Review content, roster and assignments.'
+          : `Imported “${lesson.title}”.`,
+        'success',
+      );
       await refresh();
       navigate(`/lessons/${lesson.id}`);
     } catch (cause) {
@@ -189,6 +223,10 @@ export function LessonListPage() {
         }
       } catch {
         // parseLesson below reports the malformed JSON clearly.
+      }
+      if (isLessonBriefJson(json)) {
+        await completeImport(json, 'brief');
+        return;
       }
       const lesson = parseLesson(json);
       const existing = await getDocument(lesson.id);
@@ -304,6 +342,27 @@ export function LessonListPage() {
             <p className="mt-1 text-sm text-secondary">
               Plans, spatial layouts, rosters, and notes live together in one document.
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
+              <a
+                href={AI_INSTRUCTIONS_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+                title="Open a prompt to paste into your own AI tool, then import the JSON it returns."
+              >
+                <Icon name="text" size={12} />
+                Instructions for AI
+              </a>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 font-medium hover:text-primary disabled:opacity-50"
+                onClick={() => void copyInstructions()}
+                disabled={copyingInstructions}
+              >
+                <Icon name="file" size={12} />
+                {copyingInstructions ? 'Copying…' : 'Copy AI instructions'}
+              </button>
+            </div>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             {classes && classes.length > 0 ? (

@@ -34,6 +34,10 @@ browser print dialog handles paper and PDF.
   IDs, roster references, rich-text nodes, and safe `http`/`https`/`mailto` links.
   Oversized files are rejected before parsing, and exports above the same limits are
   blocked before download.
+- **AI lesson drafts are an import aid.** The lesson list links to instructions you can
+  give your own AI tool. LeViz expands the returned draft with its current templates
+  and saves a normal, editable lesson for review. LeViz does not call an AI service or
+  send lesson data anywhere.
 - **Teach mode does not edit lessons.** It opens a read-only run; timers and chimes
   are local to the tab.
 - **Failures are recoverable.** A broken page shows a recovery screen with a
