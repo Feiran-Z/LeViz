@@ -7,6 +7,7 @@ import {
   currentMonthKey,
   formatMonthLabel,
   groupLessonsByDate,
+  isWeekendColumn,
   monthGrid,
   parseDateKey,
   todayKey,
@@ -156,21 +157,25 @@ export function LibraryCalendar({
         </p>
 
         <div className="grid grid-cols-7 gap-px overflow-hidden rounded-md border border-default bg-default text-xs">
-          {WEEKDAY_LABELS.map((label) => (
-            <div
-              key={label}
-              className="bg-surface px-2 py-1.5 text-center text-[11px] font-semibold text-secondary"
-            >
-              {label}
-            </div>
-          ))}
-          {cells.map((cell) => {
+          {WEEKDAY_LABELS.map((label, index) => {
+            const weekend = isWeekendColumn(index);
+            return (
+              <div
+                key={label}
+                className={`px-2 py-1.5 text-center text-[11px] font-semibold ${weekend ? 'bg-weekend-header text-weekend-text' : 'bg-surface text-secondary'}`}
+              >
+                {label}
+              </div>
+            );
+          })}
+          {cells.map((cell, index) => {
             const lessons = byDate.get(cell.dateKey) ?? [];
             const dragging = dragOver === cell.dateKey;
+            const weekend = isWeekendColumn(index);
             return (
               <div
                 key={cell.dateKey}
-                className={`min-h-[118px] bg-surface p-1.5 transition-colors ${cell.inMonth ? '' : 'bg-canvas/40'} ${cell.dateKey === today ? 'ring-1 ring-inset ring-accent' : ''} ${dragging ? 'bg-accent/10' : ''}`}
+                className={`min-h-[118px] p-1.5 transition-colors ${weekend ? 'bg-weekend' : cell.inMonth ? 'bg-surface' : 'bg-canvas/40'} ${cell.dateKey === today ? 'ring-1 ring-inset ring-accent' : ''} ${dragging ? 'bg-accent/10' : ''}`}
                 onDragOver={(event) => handleDragOver(event, 'date', cell.dateKey)}
                 onDragLeave={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -182,7 +187,7 @@ export function LibraryCalendar({
               >
                 <div className="mb-1 flex items-center justify-between">
                   <span
-                    className={`text-[11px] ${cell.inMonth ? 'text-secondary' : 'text-placeholder'}`}
+                    className={`text-[11px] ${!cell.inMonth ? 'text-placeholder' : weekend ? 'text-weekend-text' : 'text-secondary'}`}
                   >
                     {cell.day}
                   </span>

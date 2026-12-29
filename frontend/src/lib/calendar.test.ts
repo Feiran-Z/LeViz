@@ -4,12 +4,14 @@ import {
   currentMonthKey,
   formatMonthLabel,
   groupLessonsByDate,
+  isWeekendColumn,
   isValidDateKey,
   isValidMonthKey,
   localDateKey,
   monthGrid,
   monthKeyOf,
   parseDateKey,
+  WEEKDAY_LABELS,
 } from './calendar';
 import type { LessonSummary } from '../domain/types';
 
@@ -61,20 +63,37 @@ describe('local calendar dates', () => {
 });
 
 describe('monthGrid', () => {
-  it('builds a fixed six-week Monday-first grid including adjacent days', () => {
+  it('builds a fixed six-week Sunday-first grid including adjacent days', () => {
     const cells = monthGrid('2026-12');
     expect(cells).toHaveLength(42);
-    expect(cells[0]).toEqual({ dateKey: '2026-11-30', day: 30, inMonth: false });
-    expect(cells[41]).toEqual({ dateKey: '2027-01-10', day: 10, inMonth: false });
+    expect(cells[0]).toEqual({ dateKey: '2026-11-29', day: 29, inMonth: false });
+    expect(cells[41]).toEqual({ dateKey: '2027-01-09', day: 9, inMonth: false });
     expect(cells.filter((cell) => cell.inMonth)).toHaveLength(31);
-    expect(cells[1]?.dateKey).toBe('2026-12-01');
+    expect(cells[2]?.dateKey).toBe('2026-12-01');
+    const weekdays = cells.map((cell) => parseDateKey(cell.dateKey)?.getDay());
+    expect(weekdays).toEqual(cells.map((_, index) => index % 7));
   });
 
   it('handles leap-year February', () => {
     const cells = monthGrid('2024-02');
-    expect(cells[0]?.dateKey).toBe('2024-01-29');
-    expect(cells[41]?.dateKey).toBe('2024-03-10');
+    expect(cells[0]?.dateKey).toBe('2024-01-28');
+    expect(cells[41]?.dateKey).toBe('2024-03-09');
     expect(cells.filter((cell) => cell.inMonth)).toHaveLength(29);
+  });
+
+  it('uses Sunday-to-Saturday labels and marks only the first and last columns as weekends', () => {
+    expect(WEEKDAY_LABELS).toEqual(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 13].map(isWeekendColumn)).toEqual([
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
   });
 });
 

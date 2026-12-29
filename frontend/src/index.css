@@ -26,6 +26,9 @@
   --node-stroke: #d6d1c7;
   --node-label: #3f3a34;
   --station-fill: #edebe4;
+  --bg-weekend: #f0ede5;
+  --bg-weekend-header: #ebe6da;
+  --text-weekend: #6f6659;
   --chip-fill: #e8e5de;
   --chip-text: #3f3a34;
   --guide: rgb(176 169 157 / 40%);
@@ -61,6 +64,9 @@
   --node-stroke: #4a443d;
   --node-label: #e8e2d9;
   --station-fill: #302c27;
+  --bg-weekend: #28241f;
+  --bg-weekend-header: #2d2822;
+  --text-weekend: #b8ac9c;
   --chip-fill: #35302b;
   --chip-text: #e8e2d9;
   --guide: rgb(107 100 91 / 40%);
@@ -91,6 +97,9 @@
   --color-accent-hover: var(--accent-primary-hover);
   --color-chip: var(--chip-fill);
   --color-chip-text: var(--chip-text);
+  --color-weekend: var(--bg-weekend);
+  --color-weekend-header: var(--bg-weekend-header);
+  --color-weekend-text: var(--text-weekend);
   --color-info: var(--accent-info);
   --color-warning: var(--accent-warning);
   --color-danger: var(--accent-error);
