@@ -103,11 +103,11 @@ function dateMatchesFilter(
 
   const todayDate = localDate(dateKey(today));
   if (!todayDate) return false;
-  const mondayOffset = (todayDate.getDay() + 6) % 7;
+  const sundayOffset = todayDate.getDay();
   const start = new Date(
     todayDate.getFullYear(),
     todayDate.getMonth(),
-    todayDate.getDate() - mondayOffset,
+    todayDate.getDate() - sundayOffset,
   );
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
   return lessonDate >= dateKey(start) && lessonDate <= dateKey(end);

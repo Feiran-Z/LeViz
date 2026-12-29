@@ -1,6 +1,12 @@
 import type { LessonSummary } from '../domain/types';
 
-export const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+export const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+/** Whether a zero-based Sunday-first grid column is a weekend. */
+export function isWeekendColumn(columnIndex: number): boolean {
+  const day = ((columnIndex % 7) + 7) % 7;
+  return day === 0 || day === 6;
+}
 
 export interface CalendarCell {
   /** Local calendar date, `YYYY-MM-DD`. */
@@ -83,14 +89,14 @@ export function formatMonthLabel(month: string): string {
 }
 
 /**
- * A fixed six-week Monday-first grid covering the month. Adjacent-month days
+ * A fixed six-week Sunday-first grid covering the month. Adjacent-month days
  * are included so the layout never shifts; cells are local calendar dates.
  */
 export function monthGrid(month: string): CalendarCell[] {
   const { year, month: monthNumber } = parts(month);
   const first = new Date(year, monthNumber - 1, 1);
-  const mondayOffset = (first.getDay() + 6) % 7;
-  const start = new Date(year, monthNumber - 1, 1 - mondayOffset);
+  const sundayOffset = first.getDay();
+  const start = new Date(year, monthNumber - 1, 1 - sundayOffset);
   return Array.from({ length: 42 }, (_, index) => {
     const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
     return {
