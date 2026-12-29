@@ -198,6 +198,7 @@ describe('date and readiness filters', () => {
   const dated = [
     summary('sun', 'Sunday', 'class_a', { lessonDate: '2026-12-27' }),
     summary('mon', 'Monday', 'class_a', { lessonDate: '2026-12-28' }),
+    summary('sat', 'Saturday', 'class_a', { lessonDate: '2027-01-02' }),
     summary('next-sun', 'Next Sunday', 'class_a', { lessonDate: '2027-01-03' }),
     summary('next-mon', 'Next Monday', 'class_a', { lessonDate: '2027-01-04' }),
     summary('jan', 'January', 'class_a', { lessonDate: '2027-01-15' }),
@@ -209,12 +210,19 @@ describe('date and readiness filters', () => {
     );
 
   it('filters scheduled and unscheduled lessons', () => {
-    expect(idsFor({ date: 'scheduled' })).toEqual(['sun', 'mon', 'next-sun', 'next-mon', 'jan']);
+    expect(idsFor({ date: 'scheduled' })).toEqual([
+      'sun',
+      'mon',
+      'sat',
+      'next-sun',
+      'next-mon',
+      'jan',
+    ]);
     expect(idsFor({ date: 'unscheduled' })).toEqual(['unscheduled']);
   });
 
-  it('uses a Monday-to-Sunday local week', () => {
-    expect(idsFor({ date: 'this-week' })).toEqual(['mon', 'next-sun']);
+  it('uses a Sunday-to-Saturday local week', () => {
+    expect(idsFor({ date: 'this-week' })).toEqual(['sun', 'mon', 'sat']);
   });
 
   it('filters by the local month', () => {
