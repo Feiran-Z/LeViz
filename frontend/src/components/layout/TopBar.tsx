@@ -10,6 +10,8 @@ import { backupSizeError, utf8ByteLength } from '../../domain/backupLimits';
 import { serializeLesson } from '../../domain/serialize';
 import { downloadText } from '../../lib/download';
 import { slugify } from '../../lib/format';
+import { LessonPlanningDialog } from '../library/LessonPlanningDialog';
+import type { LessonPlanningValue } from '../library/LessonPlanningFields';
 import { Icon } from '../ui/Icons';
 
 function SaveIndicator() {
@@ -71,6 +73,7 @@ export function TopBar({
   const setLessonDate = useLessonStore((state) => state.setLessonDate);
   const setPeriodMinutes = useLessonStore((state) => state.setPeriodMinutes);
   const setClassSize = useLessonStore((state) => state.setClassSize);
+  const setPlanning = useLessonStore((state) => state.setPlanning);
   const viewMode = useUiStore((state) => state.viewMode);
   const setViewMode = useUiStore((state) => state.setViewMode);
   const leftCollapsed = useUiStore((state) => state.leftCollapsed);
@@ -84,6 +87,7 @@ export function TopBar({
   const [title, setTitleDraft] = useState(lesson?.title ?? '');
   const [period, setPeriod] = useState(String(lesson?.durationMin ?? DEFAULT_PERIOD_MINUTES));
   const [classSize, setClassSizeDraft] = useState(String(lesson?.classSize ?? DEFAULT_CLASS_SIZE));
+  const [planningOpen, setPlanningOpen] = useState(false);
 
   useEffect(() => {
     setTitleDraft(lesson?.title ?? '');
@@ -132,8 +136,15 @@ export function TopBar({
 
   const themeLabel =
     preference === 'system' ? 'Theme: system' : preference === 'dark' ? 'Theme: dark' : 'Theme: light';
+  const planningValue: LessonPlanningValue = {
+    lessonDate: lesson.lessonDate,
+    unitId: lesson.unitId,
+    tags: lesson.tags,
+    standards: lesson.standards,
+  };
 
   return (
+    <>
     <header className="shrink-0 border-b border-strong bg-chrome print:hidden">
       <div className="flex h-12 items-center gap-2 px-3">
         <Link to="/" className="icon-btn shrink-0" title="All lessons" aria-label="Back to all lessons">
@@ -225,6 +236,16 @@ export function TopBar({
             <Icon name="redo" size={15} />
           </button>
           <span className="mx-1 h-5 w-px bg-strong" aria-hidden="true" />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm px-2"
+            onClick={() => setPlanningOpen(true)}
+            title="Unit, tags and standards"
+            aria-label="Edit unit, tags and standards"
+          >
+            <Icon name="text" size={14} />
+            <span className="hidden lg:inline">Planning</span>
+          </button>
           <Link
             to={`/lessons/${lesson.id}/teach`}
             className="btn btn-secondary btn-sm px-2"
@@ -303,5 +324,21 @@ export function TopBar({
         />
       </div>
     </header>
+    <LessonPlanningDialog
+      open={planningOpen}
+      title="Planning details"
+      subtitle="Unit, tags, standards and lesson date travel with this lesson."
+      initial={planningValue}
+      onClose={() => setPlanningOpen(false)}
+      onSave={(value) => {
+        try {
+          setPlanning(value);
+          return null;
+        } catch (cause) {
+          return cause instanceof Error ? cause.message : 'Could not save planning details.';
+        }
+      }}
+    />
+    </>
   );
 }

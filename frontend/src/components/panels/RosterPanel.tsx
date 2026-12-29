@@ -13,9 +13,10 @@ import type { LayoutSegment, Student } from '../../domain/types';
 import { resolveCanvasDrop } from '../../canvas/dropTarget';
 import { initials } from '../../lib/format';
 import { useLessonStore } from '../../stores/lessonStore';
-import { useRosterStore, type ConstraintKind } from '../../stores/rosterStore';
+import { useRosterStore } from '../../stores/rosterStore';
 import { useUiStore } from '../../stores/uiStore';
 import { redoRoster, undoRoster, useRosterHistory } from '../../hooks/useUndoRedo';
+import { StudentEditorRow } from '../roster/StudentEditorRow';
 import { Icon } from '../ui/Icons';
 import { RosterClassSection } from './RosterClassSection';
 
@@ -28,7 +29,7 @@ function useActiveLayout(): LayoutSegment | null {
   });
 }
 
-function StudentRow({
+function DraggableStudentRow({
   student,
   students,
   expanded,
@@ -54,235 +55,41 @@ function StudentRow({
   const removeStudentEverywhere = useLessonStore((state) => state.removeStudentEverywhere);
   const notify = useUiStore((state) => state.notify);
 
-  const [editingName, setEditingName] = useState(false);
-  const [name, setName] = useState(student.name);
-  const [tagDraft, setTagDraft] = useState('');
-
-  const others = students.filter((candidate) => candidate.id !== student.id);
-  const together = student.togetherWith
-    .map((id) => students.find((candidate) => candidate.id === id))
-    .filter((value): value is Student => Boolean(value));
-  const apart = student.notWith
-    .map((id) => students.find((candidate) => candidate.id === id))
-    .filter((value): value is Student => Boolean(value));
-
-  const constraintOptions = (kind: ConstraintKind) => {
-    const active = new Set(kind === 'notWith' ? student.notWith : student.togetherWith);
-    return others.filter((candidate) => !active.has(candidate.id));
-  };
+  const dragHandle = (
+    <button
+      type="button"
+      className="flex h-7 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-full bg-chip text-[10px] font-semibold text-chip-text active:cursor-grabbing"
+      aria-label={`Drag ${student.name} onto the canvas`}
+      title="Drag onto a seat on the canvas"
+      {...attributes}
+      {...listeners}
+    >
+      {initials(student.name)}
+    </button>
+  );
 
   return (
-    <li
-      ref={setNodeRef}
-      className={`rounded-md border bg-page transition-colors ${
-        conflictMessages.length > 0
-          ? 'border-warning/50'
-          : expanded
-            ? 'border-strong'
-            : 'border-default'
-      } ${isDragging ? 'opacity-60' : ''}`}
-    >
-      <div className="flex items-center gap-2 p-2">
-        <button
-          type="button"
-          className="flex h-7 w-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-full bg-chip text-[10px] font-semibold text-chip-text active:cursor-grabbing"
-          aria-label={`Drag ${student.name} onto the canvas`}
-          title="Drag onto a seat on the canvas"
-          {...attributes}
-          {...listeners}
-        >
-          {initials(student.name)}
-        </button>
-
-        <div className="min-w-0 flex-1">
-          {editingName ? (
-            <input
-              className="input h-6 px-1.5 text-[13px]"
-              value={name}
-              autoFocus
-              onChange={(event) => setName(event.target.value)}
-              onBlur={() => {
-                renameStudent(student.id, name);
-                setEditingName(false);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') event.currentTarget.blur();
-                if (event.key === 'Escape') {
-                  setName(student.name);
-                  setEditingName(false);
-                }
-              }}
-            />
-          ) : (
-            <button
-              type="button"
-              className="flex w-full items-center gap-1.5 text-left"
-              onClick={onToggle}
-              aria-expanded={expanded}
-            >
-              <span className="truncate text-[13px] font-medium">{student.name}</span>
-              {student.tags.length > 0 && (
-                <span className="text-[10px] text-secondary">
-                  {student.tags.length} {student.tags.length === 1 ? 'tag' : 'tags'}
-                </span>
-              )}
-            </button>
-          )}
-          <div className="mt-0.5 flex flex-wrap items-center gap-1">
-            {conflictMessages.length > 0 ? (
-              <span className="flex items-center gap-1 text-[10px] text-warning">
-                <Icon name="warning" size={10} />
-                Constraint conflict on canvas
-              </span>
-            ) : null}
-            {together.length > 0 ? (
-              <span className="text-[10px] text-secondary">with {together.map((s) => s.name).join(', ')}</span>
-            ) : null}
-            {apart.length > 0 ? (
-              <span className="text-[10px] text-secondary">apart from {apart.map((s) => s.name).join(', ')}</span>
-            ) : null}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          className="icon-btn h-6 w-6"
-          title="Rename student"
-          aria-label={`Rename ${student.name}`}
-          onClick={() => {
-            setName(student.name);
-            setEditingName(true);
-          }}
-        >
-          <Icon name="pencil" size={11} />
-        </button>
-        <button
-          type="button"
-          className="icon-btn h-6 w-6 hover:text-danger"
-          title="Remove student"
-          aria-label={`Remove ${student.name}`}
-          onClick={() => {
-            removeStudent(student.id);
-            removeStudentEverywhere(student.id);
-            notify(`${student.name} removed from the roster.`, 'info');
-          }}
-        >
-          <Icon name="trash" size={11} />
-        </button>
-      </div>
-
-      {expanded && (
-        <div className="space-y-3 border-t border-default px-2.5 py-2.5">
-          <div>
-            <span className="section-label">Tags</span>
-            <div className="mt-1 flex flex-wrap items-center gap-1">
-              {student.tags.map((tag) => (
-                <span key={tag} className="tag">
-                  {tag}
-                  <button
-                    type="button"
-                    className="ml-1 text-placeholder hover:text-danger"
-                    aria-label={`Remove tag ${tag}`}
-                    onClick={() => removeTag(student.id, tag)}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              <input
-                className="h-6 w-24 rounded-sm border border-default bg-page px-1.5 text-[11px] focus:border-accent focus:outline-none"
-                placeholder="Add tag"
-                value={tagDraft}
-                onChange={(event) => setTagDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    addTag(student.id, tagDraft);
-                    setTagDraft('');
-                  }
-                }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <span className="section-label">Together with</span>
-            <div className="mt-1 flex flex-wrap items-center gap-1">
-              {together.map((other) => (
-                <span key={other.id} className="chip h-6">
-                  {other.name}
-                  <button
-                    type="button"
-                    className="text-secondary hover:text-danger"
-                    aria-label={`Remove pairing with ${other.name}`}
-                    onClick={() => setConstraint(student.id, 'togetherWith', other.id, false)}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              <select
-                className="h-6 rounded-sm border border-default bg-page px-1 text-[11px]"
-                value=""
-                aria-label={`Pair ${student.name} with another student`}
-                onChange={(event) => {
-                  if (event.target.value) setConstraint(student.id, 'togetherWith', event.target.value, true);
-                  event.target.value = '';
-                }}
-              >
-                <option value="">Add…</option>
-                {constraintOptions('togetherWith').map((other) => (
-                  <option key={other.id} value={other.id}>
-                    {other.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <span className="section-label">Keep apart from</span>
-            <div className="mt-1 flex flex-wrap items-center gap-1">
-              {apart.map((other) => (
-                <span key={other.id} className="chip h-6 border border-warning/40 bg-transparent text-warning">
-                  {other.name}
-                  <button
-                    type="button"
-                    className="hover:text-primary"
-                    aria-label={`Remove separation from ${other.name}`}
-                    onClick={() => setConstraint(student.id, 'notWith', other.id, false)}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-              <select
-                className="h-6 rounded-sm border border-default bg-page px-1 text-[11px]"
-                value=""
-                aria-label={`Keep ${student.name} apart from another student`}
-                onChange={(event) => {
-                  if (event.target.value) setConstraint(student.id, 'notWith', event.target.value, true);
-                  event.target.value = '';
-                }}
-              >
-                <option value="">Add…</option>
-                {constraintOptions('notWith').map((other) => (
-                  <option key={other.id} value={other.id}>
-                    {other.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {conflictMessages.map((message) => (
-            <p key={message} className="flex items-start gap-1 text-[11px] text-warning">
-              <Icon name="warning" size={11} className="mt-0.5 shrink-0" />
-              {message}
-            </p>
-          ))}
-        </div>
-      )}
-    </li>
+    <StudentEditorRow
+      student={student}
+      students={students}
+      expanded={expanded}
+      onToggle={onToggle}
+      conflictMessages={conflictMessages}
+      dragHandle={dragHandle}
+      rowRef={setNodeRef}
+      isDragging={isDragging}
+      onRename={(name) => renameStudent(student.id, name)}
+      onRemove={() => {
+        removeStudent(student.id);
+        removeStudentEverywhere(student.id);
+        notify(`${student.name} removed from the roster.`, 'info');
+      }}
+      onAddTag={(tag) => addTag(student.id, tag)}
+      onRemoveTag={(tag) => removeTag(student.id, tag)}
+      onSetConstraint={(kind, otherId, enabled) =>
+        setConstraint(student.id, kind, otherId, enabled)
+      }
+    />
   );
 }
 
@@ -476,7 +283,7 @@ export function RosterPanel() {
           ) : (
             <ul className="space-y-1.5">
               {students.map((student) => (
-                <StudentRow
+                <DraggableStudentRow
                   key={student.id}
                   student={student}
                   students={students}

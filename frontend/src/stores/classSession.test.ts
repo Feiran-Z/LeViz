@@ -6,13 +6,14 @@ import { setClassRosterRepository } from '../repositories';
 import type { ClassRosterRepository } from '../repositories/types';
 import {
   applyClassToLesson,
+  attachNewClassToLesson,
   refreshLessonFromClass,
   saveChangesToClass,
   saveRosterAsClass,
   unlinkLessonClass,
 } from './classSession';
 import { useClassRosterStore } from './classRosterStore';
-import { useLessonStore } from './lessonStore';
+import { currentLessonDocument, useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
 let classes = new Map<string, ClassRoster>();
@@ -104,6 +105,45 @@ describe('classSession', () => {
     expect(useClassRosterStore.getState().get(roster.id)?.name).toBe('Period 3');
     expect(useLessonStore.getState().lesson?.classId).toBe(roster.id);
     expect(classes.has(roster.id)).toBe(true);
+  });
+
+  it('applies a new class when the lesson roster is empty', async () => {
+    const ada = createStudent('Ada');
+    const grace = createStudent('Grace');
+    const roster = await useClassRosterStore
+      .getState()
+      .createFromStudents('Period 3', [ada, grace]);
+
+    const outcome = attachNewClassToLesson(roster);
+
+    expect(outcome).toEqual({ applied: true });
+    expect(useLessonStore.getState().lesson?.classId).toBe(roster.id);
+    expect(useRosterStore.getState().students.map((student) => student.id)).toEqual([
+      ada.id,
+      grace.id,
+    ]);
+  });
+
+  it('links a new class without replacing a non-empty lesson roster snapshot', async () => {
+    const ada = createStudent('Ada');
+    const grace = createStudent('Grace');
+    useRosterStore.getState().load([ada]);
+    const roster = await useClassRosterStore
+      .getState()
+      .createFromStudents('Period 3', [ada, grace]);
+
+    const outcome = attachNewClassToLesson(roster);
+
+    expect(outcome).toEqual({ applied: false });
+    expect(useLessonStore.getState().lesson?.classId).toBe(roster.id);
+    expect(useRosterStore.getState().students.map((student) => student.id)).toEqual([ada.id]);
+    expect(currentLessonDocument()?.roster.map((student) => student.id)).toEqual([ada.id]);
+
+    refreshLessonFromClass(roster);
+    expect(useRosterStore.getState().students.map((student) => student.id)).toEqual([
+      ada.id,
+      grace.id,
+    ]);
   });
 
   it('saves roster changes back to the linked class', async () => {

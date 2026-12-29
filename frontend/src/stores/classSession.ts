@@ -39,6 +39,20 @@ export async function saveRosterAsClass(name: string): Promise<ClassRoster> {
   return roster;
 }
 
+/**
+ * Link a freshly created class to the current lesson. An empty lesson roster
+ * adopts the class (it has nothing to overwrite); a non-empty roster keeps its
+ * existing snapshot until the teacher explicitly refreshes from the class.
+ */
+export function attachNewClassToLesson(classRoster: ClassRoster): { applied: boolean } {
+  if (useRosterStore.getState().students.length === 0) {
+    applyClassToLesson(classRoster);
+    return { applied: true };
+  }
+  useLessonStore.getState().linkClass(classRoster.id);
+  return { applied: false };
+}
+
 export async function saveChangesToClass(): Promise<ClassRoster> {
   const classId = useLessonStore.getState().lesson?.classId;
   if (!classId) throw new Error('This lesson is not linked to a class.');

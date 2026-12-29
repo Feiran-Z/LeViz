@@ -1,4 +1,5 @@
 import type { IDBPDatabase } from 'idb';
+import { decodeClassRecord, encodeClassRecord } from '../../domain/schema';
 import type { ClassRoster } from '../../domain/types';
 import type { ClassRosterRepository } from '../types';
 import { openLevizDb, type LevizDB } from './db';
@@ -13,18 +14,27 @@ export class IndexedDbClassRosterRepository implements ClassRosterRepository {
 
   async listClasses(): Promise<ClassRoster[]> {
     const db = await this.dbPromise;
-    return db.getAllFromIndex('classes', 'by-name');
+    const rows = await db.getAllFromIndex('classes', 'by-name');
+    return rows.map(decodeClassRecord);
   }
 
   async getClass(id: string): Promise<ClassRoster | null> {
     const db = await this.dbPromise;
-    return (await db.get('classes', id)) ?? null;
+    const raw = await db.get('classes', id);
+    return raw ? decodeClassRecord(raw) : null;
   }
 
   async saveClass(classRoster: ClassRoster): Promise<ClassRoster> {
     const db = await this.dbPromise;
-    await db.put('classes', structuredClone(classRoster));
-    return classRoster;
+    const encoded = encodeClassRecord(classRoster);
+    const tx = db.transaction('classes', 'readwrite');
+    const store = tx.objectStore('classes');
+    const existing = await store.get(classRoster.id);
+    if (existing) decodeClassRecord(existing);
+    await store.put(encoded);
+    await tx.done;
+    const { schemaVersion: _schemaVersion, ...canonical } = encoded;
+    return canonical;
   }
 
   async deleteClass(id: string): Promise<void> {

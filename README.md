@@ -13,6 +13,18 @@ seating sheet with capacity and engagement, plus student-facing cards with
 prompts and groups. Open it from the layout toolbar or the overview; the
 browser print dialog handles paper and PDF.
 
+The lesson library supports units, tags, standards, class/unit/date/readiness
+filters, and sorting across list, calendar, and standards-coverage views.
+Scheduled lessons can be rescheduled by dragging them onto a calendar day, and
+standards coverage shows which standards are planned in the current view.
+
+Classes can be created and edited in full (students, tags, together/apart
+constraints) from **Classes**. A class can also be created while planning a
+lesson: the form starts from the lesson roster, links the new class, and keeps
+the lesson's current roster snapshot until you explicitly refresh from the
+class. Units can likewise be created from the planning dialog without leaving
+the lesson.
+
 **Live preview:** <https://feiran-z.github.io/LeViz/>
 
 ## AI lesson authoring
@@ -32,21 +44,24 @@ live in [`frontend/public/ai/`](frontend/public/ai/) and are served at `/LeViz/a
 
 - This is a **preview build** for feedback and a small pilot, not a production
   service.
-- **No accounts, no backend.** Lessons and classes are stored in the browser's
-  IndexedDB on the device you use. They do not sync across devices or browsers.
+- **No accounts, no backend.** Lessons, classes, and units are stored in the
+  browser's IndexedDB on the device you use. They do not sync across devices or
+  browsers.
 - **Back up with Backup & restore.** The lesson list downloads one file with every
-  lesson and reusable class. Clearing site data, using a private window, or switching
+  lesson, reusable class, and unit. Clearing site data, using a private window, or switching
   browsers means the workspace is gone unless you backed it up first. A single-lesson
   Export remains for sharing one plan.
 - **Class rosters are local too.** The workspace backup includes the class library; a
-  single-lesson export carries only that lesson's roster snapshot.
+  single-lesson export carries only that lesson's roster snapshot. Its unit link, tags,
+  and standards travel with it, but the unit definition itself is in the workspace
+  backup; a missing unit appears as "No unit" in the library.
 - **Storage protection is best-effort.** LeViz asks the browser for persistent storage
   and shows the result in Backup & restore. Back up anyway: browser eviction policies
   vary.
 - **Imports are validated.** Lesson and workspace files are checked for document shape,
-  IDs, roster references, rich-text nodes, and safe `http`/`https`/`mailto` links.
-  Oversized files are rejected before parsing, and exports above the same limits are
-  blocked before download.
+  IDs, roster references, rich-text nodes, safe `http`/`https`/`mailto` links, and
+  planning metadata limits. Oversized files are rejected before parsing, and exports
+  above the same limits are blocked before download.
 - **AI lesson drafts are an import aid.** The lesson list links to
   [AI authoring instructions](#ai-lesson-authoring) you can give your own AI tool. LeViz
   expands the returned draft with its current templates and saves a normal, editable
@@ -78,7 +93,7 @@ npm test           # Vitest
 npm run typecheck  # tsc -b --force
 npm run build      # production build under /LeViz/
 npm run preview    # serve the production build at http://localhost:4173/LeViz/
-npm run verify     # typecheck, tests, build, and bundle budget (what CI runs)
+npm run verify     # typecheck, tests, build, bundle budget, and style-class check (what CI runs)
 ```
 
 Routing uses `HashRouter` because GitHub Pages has no SPA rewrites; shared lesson
@@ -90,7 +105,7 @@ for the browser tab session. Set `VITE_PREVIEW_GATE=false` to build without it.
 ## Deployment
 
 `.github/workflows/ci.yml` runs the `verify` job (typecheck, tests, production
-build, and bundle check) on every pull request and on pushes to `main`. A pull
+build, bundle check, and style-class check) on every pull request and on pushes to `main`. A pull
 request is checked without deploying.
 
 When `verify` succeeds on `main`, the same workflow deploys the exact
@@ -104,11 +119,13 @@ Project documentation lives in `.claude/documentation/`.
 
 ```
 frontend/        Vite + React 19 + TypeScript SPA
-  src/domain/    pure lesson/class/teach model, serialization, grouping, engagement
-  src/stores/    Zustand state and class session use cases
+  src/domain/    pure lesson/class/unit/teach model, schema and migrations, planning
+                 metadata, calendar and standards helpers, serialization, grouping
+  src/stores/    Zustand state, unit library, and class session use cases
   public/ai/     AI lesson-authoring instructions and example draft
   src/canvas/    Konva classroom canvas
-  src/components/segments, panels, overview, classes, teach, engagement, pilot
+  src/components/segments, panels, overview, classes, units, library, teach,
+                 engagement, pilot
 .github/         CI and Pages deployment workflow
 docs/            deployment and planning notes
 ```

@@ -13,6 +13,9 @@ function sourceLesson(): Lesson {
   const lesson = createLesson('Original');
   lesson.lessonDate = '2026-12-01';
   lesson.classId = 'class_1';
+  lesson.unitId = 'unit_1';
+  lesson.tags = ['Algebra', 'Discussion'];
+  lesson.standards = ['CCSS.6.RP.A.1'];
   lesson.roster = [createStudent('Ada')];
   const text = createTextSegment(
     'Opening',
@@ -41,6 +44,9 @@ describe('newLessonFrom', () => {
     expect(copy.id).not.toBe(source.id);
     expect(copy.title).toBe('Section 2');
     expect(copy.lessonDate).toBeNull();
+    expect(copy.unitId).toBe('unit_1');
+    expect(copy.tags).toEqual(['Algebra', 'Discussion']);
+    expect(copy.standards).toEqual(['CCSS.6.RP.A.1']);
     expect(copy.createdAt).not.toBe(source.createdAt);
     expect(Date.parse(copy.createdAt)).toBeGreaterThan(Date.parse(source.createdAt));
     expect(copy.updatedAt).toBe(copy.createdAt);

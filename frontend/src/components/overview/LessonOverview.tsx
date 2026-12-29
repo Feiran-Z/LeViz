@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   nodeOverridesEngagement,
@@ -12,6 +13,7 @@ import { formatMinutes, formatShortDate } from '../../lib/format';
 import { lessonTotalMinutes, useLessonStore } from '../../stores/lessonStore';
 import { useRosterStore } from '../../stores/rosterStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useUnitStore } from '../../stores/unitStore';
 import { Icon } from '../ui/Icons';
 import { EngagementTimelineChart } from './EngagementTimelineChart';
 import { LayoutThumbnail } from './LayoutThumbnail';
@@ -152,9 +154,18 @@ export function LessonOverview() {
   const students = useRosterStore((state) => state.students);
   const setActiveSegment = useUiStore((state) => state.setActiveSegment);
   const setViewMode = useUiStore((state) => state.setViewMode);
+  const units = useUnitStore((state) => state.units);
+  const refreshUnits = useUnitStore((state) => state.refresh);
+
+  useEffect(() => {
+    if (lesson?.unitId) void refreshUnits();
+  }, [lesson?.id, lesson?.unitId, refreshUnits]);
 
   if (!lesson) return null;
 
+  const unitName = lesson.unitId
+    ? units?.find((unit) => unit.id === lesson.unitId)?.name
+    : undefined;
   const planned = lessonTotalMinutes(lesson);
   const readiness = assessLessonReadiness(lesson, students);
   const over = lesson.durationMin > 0 && planned > lesson.durationMin;
@@ -183,6 +194,25 @@ export function LessonOverview() {
             <p className="mt-1 text-sm text-secondary">
               {formatShortDate(lesson.lessonDate)} · {lesson.classSize} students · {students.length} on roster
             </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <span className="tag">
+                {lesson.unitId
+                  ? unitName
+                    ? `Unit: ${unitName}`
+                    : 'Unit unavailable'
+                  : 'No unit'}
+              </span>
+              {lesson.tags.map((tag) => (
+                <span key={tag} className="tag">
+                  {tag}
+                </span>
+              ))}
+              {lesson.standards.map((standard) => (
+                <span key={standard} className="tag border-accent/40 text-accent">
+                  {standard}
+                </span>
+              ))}
+            </div>
           </div>
           <div className="flex gap-2 print:hidden">
             <Link to={`/lessons/${lesson.id}/teach`} className="btn btn-secondary btn-sm">

@@ -67,6 +67,31 @@ afterEach(async () => {
 });
 
 describe('lessonStore.save', () => {
+  it('records planning metadata in undo history and marks the lesson unsaved', () => {
+    useLessonStore.getState().setPlanning({
+      lessonDate: '2026-12-30',
+      unitId: 'unit_a',
+      tags: ['  Math ', 'math', 'Geometry'],
+      standards: [' CCSS 6.RP '],
+    });
+    let lesson = useLessonStore.getState().lesson!;
+    expect(lesson.unitId).toBe('unit_a');
+    expect(lesson.lessonDate).toBe('2026-12-30');
+    expect(lesson.tags).toEqual(['Math', 'Geometry']);
+    expect(lesson.standards).toEqual(['CCSS 6.RP']);
+    expect(hasUnsavedLessonChanges()).toBe(true);
+
+    useLessonStore.temporal.getState().undo();
+    lesson = useLessonStore.getState().lesson!;
+    expect(lesson.unitId).toBeNull();
+    expect(lesson.lessonDate).toBeNull();
+    expect(lesson.tags).toEqual([]);
+    expect(lesson.standards).toEqual([]);
+
+    useLessonStore.temporal.getState().redo();
+    expect(useLessonStore.getState().lesson?.unitId).toBe('unit_a');
+  });
+
   it('does not overwrite edits that land while the write is in flight', async () => {
     useLessonStore.getState().setTitle('First');
     const saving = useLessonStore.getState().save();

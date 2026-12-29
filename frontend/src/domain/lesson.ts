@@ -25,16 +25,6 @@ export function clampClassSize(value: number): number {
   return Math.min(MAX_CLASS_SIZE, Math.max(MIN_CLASS_SIZE, Math.round(value)));
 }
 
-/**
- * Resolve a stored class size, including documents written before the field
- * existed: infer from the roster if possible, otherwise use the default.
- */
-export function resolveClassSize(value: unknown, rosterLength: number): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return clampClassSize(value);
-  if (rosterLength > 0) return clampClassSize(rosterLength);
-  return DEFAULT_CLASS_SIZE;
-}
-
 let idCounter = 0;
 
 /** Stable-enough ids; crypto.randomUUID is available in every target browser. */
@@ -126,6 +116,9 @@ export function createLesson(title = 'Untitled lesson'): Lesson {
     durationMin: DEFAULT_PERIOD_MINUTES,
     classSize: DEFAULT_CLASS_SIZE,
     classId: null,
+    unitId: null,
+    tags: [],
+    standards: [],
     createdAt: now,
     updatedAt: now,
     roster: [],

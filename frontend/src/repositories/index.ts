@@ -1,14 +1,17 @@
 import { IndexedDbLessonRepository } from './indexeddb';
 import { IndexedDbClassRosterRepository } from './indexeddb/classes';
+import { IndexedDbUnitRepository } from './indexeddb/units';
 import { IndexedDbWorkspaceRepository } from './indexeddb/workspace';
 import type {
   ClassRosterRepository,
   LessonRepository,
+  UnitRepository,
   WorkspaceRepository,
 } from './types';
 
 let repository: LessonRepository | null = null;
 let classRepository: ClassRosterRepository | null = null;
+let unitRepository: UnitRepository | null = null;
 let workspaceRepository: WorkspaceRepository | null = null;
 
 function pocketBaseUrl(): string | undefined {
@@ -48,6 +51,21 @@ export function getClassRosterRepository(): ClassRosterRepository {
 /** Test seam only. */
 export function setClassRosterRepository(next: ClassRosterRepository | null): void {
   classRepository = next;
+}
+
+/** The unit planning library. Phase 2 adds a PocketBase implementation. */
+export function getUnitRepository(): UnitRepository {
+  if (unitRepository) return unitRepository;
+  if (pocketBaseUrl()) {
+    console.warn('[LeViz] VITE_POCKETBASE_URL is set, but PocketBase persistence ships in Phase 2. Using IndexedDB for units.');
+  }
+  unitRepository = new IndexedDbUnitRepository();
+  return unitRepository;
+}
+
+/** Test seam only. */
+export function setUnitRepository(next: UnitRepository | null): void {
+  unitRepository = next;
 }
 
 /** Whole-workspace backup/restore; Phase 2 adds a PocketBase implementation. */

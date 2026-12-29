@@ -1,30 +1,45 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { ClassRoster, Lesson } from '../../domain/types';
+import type { StoredRecord } from '../../domain/schema';
+import type { ClassRoster, Lesson, LessonUnit } from '../../domain/types';
 import { notifyStorageLifecycle } from '../../lib/storageLifecycle';
 
 export interface LevizDB extends DBSchema {
   lessons: {
     key: string;
-    value: Lesson;
+    value: StoredRecord<Lesson>;
     indexes: { 'by-updatedAt': string };
   };
   classes: {
     key: string;
-    value: ClassRoster;
+    value: StoredRecord<ClassRoster>;
+    indexes: { 'by-name': string };
+  };
+  units: {
+    key: string;
+    value: StoredRecord<LessonUnit>;
     indexes: { 'by-name': string };
   };
 }
 
-/** v2 adds the reusable class roster store beside lessons. */
-export const DB_VERSION = 2;
+/**
+ * v3 is the strict-schema preview reset; v4 adds the unit planning library.
+ * Records carry their own document schemaVersion, independent of this version.
+ */
+export const DB_VERSION = 4;
 
 /**
- * The one IndexedDB schema in the app. Both repositories open the same
- * database so the v1 → v2 upgrade runs once and keeps existing lessons.
+ * The one IndexedDB schema in the app. All repositories open the same database.
+ * Older preview data is cleared when composing with the schema baseline's
+ * reset; a v3 database keeps its lessons/classes and only gains the units store.
  */
 export function openLevizDb(dbName = 'leviz'): Promise<IDBPDatabase<LevizDB>> {
   return openDB<LevizDB>(dbName, DB_VERSION, {
-    upgrade(db) {
+    upgrade(db, oldVersion) {
+      if (oldVersion > 0 && oldVersion < 3) {
+        if (db.objectStoreNames.contains('lessons')) db.deleteObjectStore('lessons');
+        if (db.objectStoreNames.contains('classes')) db.deleteObjectStore('classes');
+        if (db.objectStoreNames.contains('units')) db.deleteObjectStore('units');
+      }
       if (!db.objectStoreNames.contains('lessons')) {
         const lessons = db.createObjectStore('lessons', { keyPath: 'id' });
         lessons.createIndex('by-updatedAt', 'updatedAt');
@@ -32,6 +47,10 @@ export function openLevizDb(dbName = 'leviz'): Promise<IDBPDatabase<LevizDB>> {
       if (!db.objectStoreNames.contains('classes')) {
         const classes = db.createObjectStore('classes', { keyPath: 'id' });
         classes.createIndex('by-name', 'name');
+      }
+      if (!db.objectStoreNames.contains('units')) {
+        const units = db.createObjectStore('units', { keyPath: 'id' });
+        units.createIndex('by-name', 'name');
       }
     },
     blocked() {

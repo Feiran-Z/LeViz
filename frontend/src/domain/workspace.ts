@@ -1,17 +1,21 @@
 import { MAX_WORKSPACE_FILE_BYTES, utf8ByteLength } from './backupLimits';
 import { newId } from './lesson';
-import { normalizeLessonDocument } from './serialize';
-import { validateClassRoster } from './validate';
-import type { ClassRoster, Lesson } from './types';
+import {
+  DATA_SCHEMA_VERSION,
+  UnsupportedSchemaVersionError,
+  migrateDocument,
+} from './schema';
+import { validateClassRoster, validateLessonDocument, validateLessonUnit } from './validate';
+import type { ClassRoster, Lesson, LessonUnit } from './types';
 
 /**
  * L1 — whole-workspace backup and restore. A workspace file carries every
- * lesson and reusable class, so a teacher can move browsers without losing the
- * class library that lesson exports intentionally omit.
+ * lesson, reusable class, and planning unit, so a teacher can move browsers
+ * without losing the library that lesson exports intentionally omit.
  */
 
 export const WORKSPACE_KIND = 'leviz-workspace';
-export const WORKSPACE_SCHEMA_VERSION = 1;
+export const WORKSPACE_SCHEMA_VERSION = DATA_SCHEMA_VERSION;
 export { MAX_WORKSPACE_FILE_BYTES } from './backupLimits';
 
 export interface WorkspaceBackup {
@@ -20,6 +24,7 @@ export interface WorkspaceBackup {
   exportedAt: string;
   lessons: Lesson[];
   classes: ClassRoster[];
+  units: LessonUnit[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -33,6 +38,7 @@ function assert(condition: unknown, message: string): asserts condition {
 export function serializeWorkspace(
   lessons: Lesson[],
   classes: ClassRoster[],
+  units: LessonUnit[],
   exportedAt = new Date().toISOString(),
 ): string {
   const file: WorkspaceBackup = {
@@ -41,6 +47,7 @@ export function serializeWorkspace(
     exportedAt,
     lessons,
     classes,
+    units,
   };
   return `${JSON.stringify(file, null, 2)}\n`;
 }
@@ -59,18 +66,35 @@ export function parseWorkspace(json: string): WorkspaceBackup {
 
   assert(isRecord(parsed), 'root must be an object.');
   assert(parsed['kind'] === WORKSPACE_KIND, 'not a LeViz workspace backup.');
-  assert(typeof parsed['schemaVersion'] === 'number', 'missing schemaVersion.');
+  const version = parsed['schemaVersion'];
+  assert(version !== undefined, 'missing schemaVersion.');
   assert(
-    Number(parsed['schemaVersion']) <= WORKSPACE_SCHEMA_VERSION,
-    `schemaVersion ${String(parsed['schemaVersion'])} is newer than this app supports.`,
+    typeof version === 'number' && Number.isInteger(version) && version >= 1,
+    'schemaVersion must be a positive whole number.',
+  );
+  assert(
+    version <= WORKSPACE_SCHEMA_VERSION,
+    `schemaVersion ${String(version)} is newer than this app supports.`,
   );
   assert(typeof parsed['exportedAt'] === 'string', 'missing exportedAt.');
-  assert(Array.isArray(parsed['lessons']), 'lessons must be an array.');
-  assert(Array.isArray(parsed['classes']), 'classes must be an array.');
 
-  const lessons = parsed['lessons'].map((value, index) => {
+  let migrated: unknown;
+  try {
+    migrated = migrateDocument('workspace', parsed);
+  } catch (cause) {
+    if (cause instanceof UnsupportedSchemaVersionError) throw cause;
+    throw new Error(
+      `Invalid workspace backup: ${cause instanceof Error ? cause.message : 'invalid workspace.'}`,
+    );
+  }
+  assert(isRecord(migrated), 'root must be an object.');
+  assert(Array.isArray(migrated['lessons']), 'lessons must be an array.');
+  assert(Array.isArray(migrated['classes']), 'classes must be an array.');
+  assert(Array.isArray(migrated['units']), 'units must be an array.');
+
+  const lessons = migrated['lessons'].map((value, index) => {
     try {
-      return normalizeLessonDocument(value);
+      return validateLessonDocument(value);
     } catch (cause) {
       throw new Error(
         `Invalid workspace backup: lesson ${index + 1}: ${
@@ -79,12 +103,23 @@ export function parseWorkspace(json: string): WorkspaceBackup {
       );
     }
   });
-  const classes = parsed['classes'].map((value, index) => {
+  const classes = migrated['classes'].map((value, index) => {
     try {
       return validateClassRoster(value);
     } catch (cause) {
       throw new Error(
         `Invalid workspace backup: class ${index + 1}: ${
+          cause instanceof Error ? cause.message : 'unknown error.'
+        }`,
+      );
+    }
+  });
+  const units = migrated['units'].map((value, index) => {
+    try {
+      return validateLessonUnit(value);
+    } catch (cause) {
+      throw new Error(
+        `Invalid workspace backup: unit ${index + 1}: ${
           cause instanceof Error ? cause.message : 'unknown error.'
         }`,
       );
@@ -101,13 +136,23 @@ export function parseWorkspace(json: string): WorkspaceBackup {
     assert(!classIds.has(roster.id), `duplicate class id “${roster.id}”.`);
     classIds.add(roster.id);
   }
+  const unitIds = new Set<string>();
+  const unitNames = new Set<string>();
+  for (const unit of units) {
+    assert(!unitIds.has(unit.id), `duplicate unit id “${unit.id}”.`);
+    unitIds.add(unit.id);
+    const nameKey = unit.name.toLowerCase();
+    assert(!unitNames.has(nameKey), `duplicate unit name “${unit.name}”.`);
+    unitNames.add(nameKey);
+  }
 
   return {
     kind: WORKSPACE_KIND,
-    schemaVersion: Number(parsed['schemaVersion']),
-    exportedAt: parsed['exportedAt'],
+    schemaVersion: WORKSPACE_SCHEMA_VERSION,
+    exportedAt: migrated['exportedAt'] as string,
     lessons,
     classes,
+    units,
   };
 }
 
@@ -122,16 +167,21 @@ export interface WorkspaceRestoreCounts {
   classesReplaced: number;
   classesSkipped: number;
   classesCopied: number;
+  unitsAdded: number;
+  unitsReplaced: number;
+  unitsSkipped: number;
+  unitsCopied: number;
 }
 
 export interface WorkspaceRestorePlan {
   lessons: Lesson[];
   classes: ClassRoster[];
+  units: LessonUnit[];
   counts: WorkspaceRestoreCounts;
 }
 
-function restoredClassName(name: string, used: Set<string>): string {
-  const base = `${name.trim() || 'Restored class'} (restored)`;
+function restoredClassName(name: string, used: Set<string>, suffix: string): string {
+  const base = `${name.trim() || 'Restored class'} (${suffix})`;
   let candidate = base;
   let index = 2;
   while (used.has(candidate.toLowerCase())) {
@@ -145,16 +195,18 @@ function restoredClassName(name: string, used: Set<string>): string {
 /**
  * Decide what a restore will write without touching storage.
  *
- * - `replace`: overwrite items whose id already exists.
+ * - `replace`: overwrite items whose id already exists; add missing ones.
  * - `keep`: leave existing items untouched and only add missing ones.
  * - `copy`: preserve existing items and add every backup item; conflicting
- *   ids get new ids, and lesson.classId links are remapped to copied classes.
+ *   ids get new ids, and links (lesson.classId/unitId) are remapped to copied
+ *   classes/units.
  */
 export function planWorkspaceRestore(
   backup: WorkspaceBackup,
   existingLessonIds: ReadonlySet<string>,
   existingClasses: ClassRoster[],
   mode: WorkspaceRestoreMode,
+  existingUnits: LessonUnit[] = [],
 ): WorkspaceRestorePlan {
   const counts: WorkspaceRestoreCounts = {
     lessonsAdded: 0,
@@ -165,8 +217,13 @@ export function planWorkspaceRestore(
     classesReplaced: 0,
     classesSkipped: 0,
     classesCopied: 0,
+    unitsAdded: 0,
+    unitsReplaced: 0,
+    unitsSkipped: 0,
+    unitsCopied: 0,
   };
   const existingClassIds = new Set(existingClasses.map((roster) => roster.id));
+  const existingUnitIds = new Set(existingUnits.map((unit) => unit.id));
 
   if (mode === 'replace') {
     for (const lesson of backup.lessons) {
@@ -177,9 +234,14 @@ export function planWorkspaceRestore(
       if (existingClassIds.has(roster.id)) counts.classesReplaced += 1;
       else counts.classesAdded += 1;
     }
+    for (const unit of backup.units) {
+      if (existingUnitIds.has(unit.id)) counts.unitsReplaced += 1;
+      else counts.unitsAdded += 1;
+    }
     return {
       lessons: backup.lessons.map((lesson) => structuredClone(lesson)),
       classes: backup.classes.map((roster) => structuredClone(roster)),
+      units: backup.units.map((unit) => structuredClone(unit)),
       counts,
     };
   }
@@ -197,14 +259,21 @@ export function planWorkspaceRestore(
       else counts.classesAdded += 1;
       return !conflict;
     });
+    const units = backup.units.filter((unit) => {
+      const conflict = existingUnitIds.has(unit.id);
+      if (conflict) counts.unitsSkipped += 1;
+      else counts.unitsAdded += 1;
+      return !conflict;
+    });
     return {
       lessons: lessons.map((lesson) => structuredClone(lesson)),
       classes: classes.map((roster) => structuredClone(roster)),
+      units: units.map((unit) => structuredClone(unit)),
       counts,
     };
   }
 
-  const usedNames = new Set(existingClasses.map((roster) => roster.name.trim().toLowerCase()));
+  const usedClassNames = new Set(existingClasses.map((roster) => roster.name.trim().toLowerCase()));
   const classIdMap = new Map<string, string>();
   const classes = backup.classes.map((roster) => {
     const copied = existingClassIds.has(roster.id);
@@ -212,12 +281,34 @@ export function planWorkspaceRestore(
     if (copied) classIdMap.set(roster.id, id);
 
     const nameKey = roster.name.trim().toLowerCase();
-    const name = copied || usedNames.has(nameKey) ? restoredClassName(roster.name, usedNames) : roster.name;
-    if (!copied && !usedNames.has(nameKey)) usedNames.add(nameKey);
+    const name =
+      copied || usedClassNames.has(nameKey)
+        ? restoredClassName(roster.name, usedClassNames, 'restored')
+        : roster.name;
+    if (!copied && !usedClassNames.has(nameKey)) usedClassNames.add(nameKey);
 
     if (copied) counts.classesCopied += 1;
     else counts.classesAdded += 1;
     return { ...structuredClone(roster), id, name };
+  });
+
+  const usedUnitNames = new Set(existingUnits.map((unit) => unit.name.trim().toLowerCase()));
+  const unitIdMap = new Map<string, string>();
+  const units = backup.units.map((unit) => {
+    const copied = existingUnitIds.has(unit.id);
+    const id = copied ? newId('unit') : unit.id;
+    unitIdMap.set(unit.id, id);
+
+    const nameKey = unit.name.trim().toLowerCase();
+    const name =
+      copied || usedUnitNames.has(nameKey)
+        ? restoredClassName(unit.name, usedUnitNames, 'restored')
+        : unit.name;
+    if (!copied && !usedUnitNames.has(nameKey)) usedUnitNames.add(nameKey);
+
+    if (copied) counts.unitsCopied += 1;
+    else counts.unitsAdded += 1;
+    return { ...structuredClone(unit), id, name };
   });
 
   const lessons = backup.lessons.map((lesson) => {
@@ -227,15 +318,18 @@ export function planWorkspaceRestore(
       lesson.classId && classIdMap.has(lesson.classId)
         ? classIdMap.get(lesson.classId)!
         : lesson.classId;
+    const unitId =
+      lesson.unitId && unitIdMap.has(lesson.unitId) ? unitIdMap.get(lesson.unitId)! : lesson.unitId;
     if (copied) counts.lessonsCopied += 1;
     else counts.lessonsAdded += 1;
     return {
       ...structuredClone(lesson),
       id,
       classId,
+      unitId,
       title: copied ? `${lesson.title} (restored copy)` : lesson.title,
     };
   });
 
-  return { lessons, classes, counts };
+  return { lessons, classes, units, counts };
 }

@@ -128,6 +128,15 @@ export interface ClassRoster {
   updatedAt: string;
 }
 
+/** A reusable planning unit that lessons can point at with a soft reference. */
+export interface LessonUnit {
+  id: string;
+  name: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LessonMeta {
   id: string;
   title: string;
@@ -139,6 +148,12 @@ export interface LessonMeta {
   classSize: number;
   /** Linked class roster id; null when the lesson owns its roster. */
   classId: string | null;
+  /** Soft reference to a reusable unit; unknown ids display as "No unit". */
+  unitId: string | null;
+  /** Teacher-defined planning tags such as subject or grade. */
+  tags: string[];
+  /** Teacher-defined free-form standards codes or descriptions. */
+  standards: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -164,9 +179,23 @@ export interface LessonSummary {
   studentCount: number;
   /** Linked reusable class, or null when the lesson owns its roster. */
   classId: string | null;
+  unitId: string | null;
+  tags: string[];
+  standards: string[];
   updatedAt: string;
   readiness?: LessonReadinessSummary;
 }
+
+/** `all`, the no-unit sentinel, or a specific unit id. */
+export type UnitFilter = 'all' | 'none' | (string & {});
+
+export type DateFilter = 'all' | 'scheduled' | 'unscheduled' | 'this-week' | 'this-month';
+
+export type ReadinessFilter = 'all' | 'ready' | 'needs-review';
+
+export type LessonSort = 'updated' | 'lesson-date' | 'title' | 'readiness';
+
+export type LibraryView = 'list' | 'calendar' | 'standards';
 
 export interface NodeTypeInfo {
   label: string;
