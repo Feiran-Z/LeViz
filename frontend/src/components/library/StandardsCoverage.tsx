@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { buildStandardsCoverage } from '../../domain/standardsCoverage';
 import type { LessonSummary } from '../../domain/types';
 import { formatShortDate } from '../../lib/format';
-import { Icon } from '../ui/Icons';
+import { ReadinessIndicator } from '../ui/ReadinessIndicator';
 
 function CoverageLesson({
   lesson,
@@ -12,7 +12,6 @@ function CoverageLesson({
   lesson: LessonSummary;
   unitNames: Map<string, string>;
 }) {
-  const ready = lesson.readiness?.ready !== false;
   const unitName = lesson.unitId ? unitNames.get(lesson.unitId) : undefined;
   return (
     <Link
@@ -20,11 +19,7 @@ function CoverageLesson({
       className="flex min-w-0 items-center gap-2 rounded border border-default bg-surface px-2 py-1.5 text-xs hover:border-strong"
       title={lesson.title}
     >
-      <Icon
-        name={ready ? 'check' : 'warning'}
-        size={11}
-        className={ready ? 'text-accent-primary' : 'text-warning'}
-      />
+      <ReadinessIndicator readiness={lesson.readiness} compact size={11} />
       <span className="min-w-0 flex-1 truncate font-medium">
         {lesson.title || 'Untitled lesson'}
       </span>
@@ -34,7 +29,7 @@ function CoverageLesson({
         </span>
       ) : null}
       {unitName ? (
-        <span className="hidden shrink-0 rounded-full bg-chip px-1.5 py-0.5 text-[10px] text-chip sm:inline">
+        <span className="hidden shrink-0 rounded-full bg-chip px-1.5 py-0.5 text-[10px] text-chip-text sm:inline">
           {unitName}
         </span>
       ) : null}
@@ -85,7 +80,7 @@ export function StandardsCoverage({
             <section key={group.key} className="card min-w-0 p-4">
               <div className="mb-3 flex items-start justify-between gap-3">
                 <h2 className="min-w-0 break-words text-sm font-semibold">{group.label}</h2>
-                <span className="shrink-0 rounded-full bg-chip px-2 py-0.5 text-[11px] font-medium text-chip">
+                <span className="shrink-0 rounded-full bg-chip px-2 py-0.5 text-[11px] font-medium text-chip-text">
                   {group.lessons.length}{' '}
                   {group.lessons.length === 1 ? 'lesson' : 'lessons'}
                 </span>
@@ -108,7 +103,7 @@ export function StandardsCoverage({
               Useful places to add a standard before sharing or reviewing the unit.
             </p>
           </div>
-          <span className="shrink-0 rounded-full bg-chip px-2 py-0.5 text-[11px] font-medium text-chip">
+          <span className="shrink-0 rounded-full bg-chip px-2 py-0.5 text-[11px] font-medium text-chip-text">
             {coverage.lessonsWithoutStandards.length}
           </span>
         </div>

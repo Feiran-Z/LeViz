@@ -13,6 +13,7 @@ import {
 } from '../../lib/calendar';
 import { formatShortDate } from '../../lib/format';
 import { Icon } from '../ui/Icons';
+import { ReadinessIndicator } from '../ui/ReadinessIndicator';
 
 function longDate(dateKey: string): string {
   const date = parseDateKey(dateKey);
@@ -31,7 +32,6 @@ function CalendarLessonChip({
   lesson: LessonSummary;
   onEditDetails: (lesson: LessonSummary) => void;
 }) {
-  const ready = lesson.readiness?.ready !== false;
   return (
     <div
       draggable
@@ -42,10 +42,7 @@ function CalendarLessonChip({
       className="group flex items-center gap-0.5 rounded border border-default bg-surface px-1.5 py-1 text-[11px] leading-tight hover:border-strong"
       title={`${lesson.title}${lesson.lessonDate ? ` · ${formatShortDate(lesson.lessonDate)}` : ''}`}
     >
-      <span
-        className={`mr-0.5 h-1.5 w-1.5 shrink-0 rounded-full ${ready ? 'bg-accent-primary' : 'bg-warning'}`}
-        aria-hidden="true"
-      />
+      <ReadinessIndicator readiness={lesson.readiness} compact size={10} className="mr-0.5" />
       <Link
         to={`/lessons/${lesson.id}`}
         className="min-w-0 flex-1 truncate font-medium"
@@ -173,7 +170,7 @@ export function LibraryCalendar({
             return (
               <div
                 key={cell.dateKey}
-                className={`min-h-[118px] bg-surface p-1.5 transition-colors ${cell.inMonth ? '' : 'bg-subtle/40'} ${cell.dateKey === today ? 'ring-1 ring-inset ring-accent-primary' : ''} ${dragging ? 'bg-accent-soft' : ''}`}
+                className={`min-h-[118px] bg-surface p-1.5 transition-colors ${cell.inMonth ? '' : 'bg-canvas/40'} ${cell.dateKey === today ? 'ring-1 ring-inset ring-accent' : ''} ${dragging ? 'bg-accent/10' : ''}`}
                 onDragOver={(event) => handleDragOver(event, 'date', cell.dateKey)}
                 onDragLeave={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
@@ -190,7 +187,7 @@ export function LibraryCalendar({
                     {cell.day}
                   </span>
                   {cell.dateKey === today ? (
-                    <span className="text-[9px] font-semibold uppercase text-accent-primary">
+                    <span className="text-[9px] font-semibold uppercase text-accent">
                       Today
                     </span>
                   ) : null}
@@ -215,7 +212,7 @@ export function LibraryCalendar({
       </section>
 
       <aside
-        className={`card min-w-0 p-4 ${dragOver === 'unscheduled' ? 'bg-accent-soft' : ''}`}
+        className={`card min-w-0 p-4 ${dragOver === 'unscheduled' ? 'bg-accent/10' : ''}`}
         aria-label="Unscheduled lessons"
         onDragOver={(event) => handleDragOver(event, 'unscheduled', null)}
         onDragLeave={(event) => {
@@ -245,12 +242,14 @@ export function LibraryCalendar({
         </div>
         <div className="mt-4 space-y-2 text-xs text-secondary">
           <p>
-            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-accent-primary align-middle" />
-            Ready to teach
+            <ReadinessIndicator readiness={{ ready: true, warnings: 0 }} size={11} />
           </p>
           <p>
-            <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-warning align-middle" />
-            Needs review
+            <ReadinessIndicator
+              readiness={{ ready: false, warnings: 0 }}
+              showCount={false}
+              size={11}
+            />
           </p>
         </div>
       </aside>

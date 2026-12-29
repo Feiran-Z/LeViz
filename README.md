@@ -93,7 +93,7 @@ npm test           # Vitest
 npm run typecheck  # tsc -b --force
 npm run build      # production build under /LeViz/
 npm run preview    # serve the production build at http://localhost:4173/LeViz/
-npm run verify     # typecheck, tests, build, and bundle budget (what CI runs)
+npm run verify     # typecheck, tests, build, bundle budget, and style-class check (what CI runs)
 ```
 
 Routing uses `HashRouter` because GitHub Pages has no SPA rewrites; shared lesson
@@ -105,7 +105,7 @@ for the browser tab session. Set `VITE_PREVIEW_GATE=false` to build without it.
 ## Deployment
 
 `.github/workflows/ci.yml` runs the `verify` job (typecheck, tests, production
-build, and bundle check) on every pull request and on pushes to `main`. A pull
+build, bundle check, and style-class check) on every pull request and on pushes to `main`. A pull
 request is checked without deploying.
 
 When `verify` succeeds on `main`, the same workflow deploys the exact

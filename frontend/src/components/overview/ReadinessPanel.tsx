@@ -1,5 +1,6 @@
 import type { LessonReadiness } from '../../domain/readiness';
 import { Icon } from '../ui/Icons';
+import { ReadinessIndicator } from '../ui/ReadinessIndicator';
 
 export function ReadinessPanel({
   report,
@@ -18,16 +19,7 @@ export function ReadinessPanel({
       aria-label="Ready to teach check"
     >
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Icon
-          name={ready ? 'check' : 'warning'}
-          size={15}
-          className={ready ? 'text-success' : 'text-warning'}
-        />
-        <p className="text-sm font-medium">
-          {ready
-            ? 'Ready to teach'
-            : `${report.warnings} ${report.warnings === 1 ? 'thing' : 'things'} to review`}
-        </p>
+        <ReadinessIndicator readiness={report} size={15} className="text-sm font-medium" />
         {report.info > 0 ? (
           <span className="text-[11px] text-secondary">
             · {report.info} {report.info === 1 ? 'note' : 'notes'}

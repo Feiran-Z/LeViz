@@ -89,6 +89,8 @@
   --color-inverse: var(--text-inverse);
   --color-accent: var(--accent-primary);
   --color-accent-hover: var(--accent-primary-hover);
+  --color-chip: var(--chip-fill);
+  --color-chip-text: var(--chip-text);
   --color-info: var(--accent-info);
   --color-warning: var(--accent-warning);
   --color-danger: var(--accent-error);

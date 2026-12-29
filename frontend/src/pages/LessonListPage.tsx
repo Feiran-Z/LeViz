@@ -16,6 +16,7 @@ import { PilotNotice } from '../components/pilot/PilotNotice';
 import { PreviewBuildGate } from '../components/pilot/PreviewBuildGate';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Icon } from '../components/ui/Icons';
+import { ReadinessIndicator } from '../components/ui/ReadinessIndicator';
 import { UnitsDialog } from '../components/units/UnitsDialog';
 import {
   backupSizeError,
@@ -721,26 +722,11 @@ export function LessonListPage() {
                           <span>{formatShortDate(summary.lessonDate)}</span>
                           {classLabel ? <span className="tag">{classLabel}</span> : null}
                           <span className="tag">{unitLabel}</span>
-                          {summary.readiness ? (
-                            <span
-                              className={`inline-flex items-center gap-1 ${
-                                summary.readiness.ready ? 'text-success' : 'text-warning'
-                              }`}
-                              title={
-                                summary.readiness.ready
-                                  ? 'Ready to teach'
-                                  : 'Open the lesson overview to see what needs attention'
-                              }
-                            >
-                              <Icon
-                                name={summary.readiness.ready ? 'check' : 'warning'}
-                                size={11}
-                              />
-                              {summary.readiness.ready
-                                ? 'Ready'
-                                : `${summary.readiness.warnings} to review`}
-                            </span>
-                          ) : null}
+                          <ReadinessIndicator
+                            readiness={summary.readiness}
+                            size={11}
+                            className="text-xs"
+                          />
                         </p>
                         {summary.tags.length > 0 ? (
                           <div className="mt-1.5 flex flex-wrap gap-1">

@@ -25,7 +25,8 @@ Requires Node ≥ 20 (verified on v25.8.1) and npm.
 | `npm run preview` | Serve the built `dist/` locally |
 | `npm test` | Vitest: domain, serialization, geometry, repository contract |
 | `npm run typecheck` | Strict TypeScript build check |
-| `npm run verify` | Typecheck, tests, production build, and bundle budget (what CI runs) |
+| `npm run check:styles` | Verify every source class is a real Tailwind utility, custom CSS class, or documented marker/hook |
+| `npm run verify` | Typecheck, tests, production build, bundle budget, and style-class check (what CI runs) |
 
 ## AI lesson authoring
 
@@ -160,7 +161,7 @@ on GitHub Pages without server rewrites.
 ## Verification
 
 ```bash
-npm run verify                             # typecheck + tests + build + bundle budget
+npm run verify                             # typecheck + tests + build + bundle budget + style-class check
 node .claude/skills/run-leviz-frontend/driver.mjs --flow lesson
 ```
 

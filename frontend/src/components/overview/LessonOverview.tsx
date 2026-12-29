@@ -208,7 +208,7 @@ export function LessonOverview() {
                 </span>
               ))}
               {lesson.standards.map((standard) => (
-                <span key={standard} className="tag border-accent-primary/40 text-accent-primary">
+                <span key={standard} className="tag border-accent/40 text-accent">
                   {standard}
                 </span>
               ))}
