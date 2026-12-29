@@ -49,6 +49,12 @@ lesson for editing. LeViz makes no AI or network call; the draft is not stored.
   dates, unit links, tags, and standards edited from the lesson library or the
   editor's **Planning** dialog. Deleting a unit leaves its lessons linked by id
   until they are reassigned, so they show as having no available unit.
+- **Class library and lesson linking**: **Classes** creates and edits full class
+  rosters (students, tags, together/apart constraints) with the same form style
+  as Units. A lesson's roster panel can create a class prefilled from the lesson
+  roster; creating it links the class and keeps the lesson's current snapshot
+  until **Refresh from class**. If the lesson roster is empty, the new class is
+  applied immediately. Units can also be created inline from **Planning**.
 - **Calendar view**: scheduled lessons appear on local-date calendar days; drag a
   lesson to another day to reschedule it, or use the pencil button for an accessible
   date edit. Unscheduled lessons sit in a side list and can be dragged onto a day.
@@ -102,7 +108,7 @@ src/
   stores/        lessonStore + rosterStore (zundo), uiStore (no history),
                  libraryStore (list ops), unitStore, lessonSession (open/close orchestration)
   canvas/        Konva stage, node views, toolbar, note dialog, canvas tokens
-  components/    segments, panels, layout, library, units, UI primitives
+  components/    segments, panels, layout, library, units, classes, roster, UI primitives
   pages/         lesson list, editor, not found
   hooks/         theme, autosave, undo/redo
 ```

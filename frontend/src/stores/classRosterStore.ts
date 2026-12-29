@@ -11,6 +11,7 @@ interface ClassRosterState {
   error: string | null;
   refresh: () => Promise<void>;
   createFromStudents: (name: string, students: Student[]) => Promise<ClassRoster>;
+  update: (id: string, changes: { name: string; students: Student[] }) => Promise<ClassRoster>;
   saveStudents: (id: string, students: Student[]) => Promise<ClassRoster>;
   rename: (id: string, name: string) => Promise<ClassRoster>;
   remove: (id: string) => Promise<void>;
@@ -66,6 +67,22 @@ export const useClassRosterStore = create<ClassRosterState>()((set, get) => ({
     );
     const saved = await getClassRosterRepository().saveClass(roster);
     set((state) => ({ classes: sortByName([...(state.classes ?? []), saved]), status: 'ready' }));
+    return saved;
+  },
+
+  update: async (id, changes) => {
+    const existing = get().classes?.find((item) => item.id === id);
+    if (!existing) throw new Error('That class is no longer available.');
+    const updated: ClassRoster = {
+      ...existing,
+      name: validateName(changes.name, get().classes ?? [], id),
+      students: requireStudents(changes.students),
+      updatedAt: new Date().toISOString(),
+    };
+    const saved = await getClassRosterRepository().saveClass(updated);
+    set((state) => ({
+      classes: sortByName((state.classes ?? []).map((item) => (item.id === id ? saved : item))),
+    }));
     return saved;
   },
 

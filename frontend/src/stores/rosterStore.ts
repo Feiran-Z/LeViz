@@ -1,9 +1,18 @@
 import { create } from 'zustand';
 import { temporal } from 'zundo';
-import { createStudent } from '../domain/lesson';
+import {
+  addRosterStudent,
+  addRosterStudents,
+  addRosterTag,
+  removeRosterStudent,
+  removeRosterTag,
+  renameRosterStudent,
+  setRosterConstraint,
+  type ConstraintKind,
+} from '../domain/roster';
 import type { Student } from '../domain/types';
 
-export type ConstraintKind = 'notWith' | 'togetherWith';
+export type { ConstraintKind } from '../domain/roster';
 
 interface RosterState {
   students: Student[];
@@ -24,10 +33,6 @@ function withStudents(state: RosterState, students: Student[]): Partial<RosterSt
   return { students, revision: state.revision + 1 };
 }
 
-function namesFrom(input: string[]): string[] {
-  return input.map((name) => name.trim()).filter((name) => name.length > 0);
-}
-
 export const useRosterStore = create<RosterState>()(
   temporal(
     (set, get) => ({
@@ -40,94 +45,47 @@ export const useRosterStore = create<RosterState>()(
       },
 
       addStudent: (name) => {
-        const trimmed = name.trim();
-        if (!trimmed) return null;
-        const student = createStudent(trimmed);
-        set((state) => withStudents(state, [...state.students, student]));
-        return student;
+        const result = addRosterStudent(get().students, name);
+        if (!result.student) return null;
+        set((state) => withStudents(state, result.students));
+        return result.student;
       },
 
       addStudents: (names) => {
-        const unique = [...new Set(namesFrom(names))];
-        if (unique.length === 0) return 0;
-        const created = unique.map((name) => createStudent(name));
-        set((state) => withStudents(state, [...state.students, ...created]));
-        return created.length;
+        const result = addRosterStudents(get().students, names);
+        if (result.added === 0) return 0;
+        set((state) => withStudents(state, result.students));
+        return result.added;
       },
 
       renameStudent: (id, name) => {
-        const trimmed = name.trim();
-        if (!trimmed) return;
-        set((state) =>
-          withStudents(
-            state,
-            state.students.map((student) => (student.id === id ? { ...student, name: trimmed } : student)),
-          ),
-        );
+        const current = get().students;
+        const next = renameRosterStudent(current, id, name);
+        if (next === current) return;
+        set((state) => withStudents(state, next));
       },
 
       removeStudent: (id) => {
         const target = get().students.find((student) => student.id === id);
         if (!target) return null;
-        set((state) =>
-          withStudents(
-            state,
-            state.students
-              .filter((student) => student.id !== id)
-              .map((student) => ({
-                ...student,
-                notWith: student.notWith.filter((otherId) => otherId !== id),
-                togetherWith: student.togetherWith.filter((otherId) => otherId !== id),
-              })),
-          ),
-        );
+        set((state) => withStudents(state, removeRosterStudent(state.students, id)));
         return id;
       },
 
       addTag: (id, tag) => {
-        const trimmed = tag.trim();
-        if (!trimmed) return;
-        set((state) =>
-          withStudents(
-            state,
-            state.students.map((student) =>
-              student.id === id && !student.tags.includes(trimmed)
-                ? { ...student, tags: [...student.tags, trimmed] }
-                : student,
-            ),
-          ),
-        );
+        const current = get().students;
+        const next = addRosterTag(current, id, tag);
+        if (next === current) return;
+        set((state) => withStudents(state, next));
       },
 
       removeTag: (id, tag) => {
-        set((state) =>
-          withStudents(
-            state,
-            state.students.map((student) =>
-              student.id === id ? { ...student, tags: student.tags.filter((value) => value !== tag) } : student,
-            ),
-          ),
-        );
+        set((state) => withStudents(state, removeRosterTag(state.students, id, tag)));
       },
 
       setConstraint: (id, kind, otherId, enabled) => {
         if (id === otherId) return;
-        set((state) => {
-          const updateSide = (student: Student): Student => {
-            if (student.id !== id && student.id !== otherId) return student;
-            const peerId = student.id === id ? otherId : id;
-            const key: ConstraintKind = kind;
-            const current = new Set(student[key]);
-            if (enabled) current.add(peerId);
-            else current.delete(peerId);
-            // A pair cannot be both "together" and "apart".
-            const opposite: ConstraintKind = kind === 'notWith' ? 'togetherWith' : 'notWith';
-            const oppositeSet = new Set(student[opposite]);
-            if (enabled) oppositeSet.delete(peerId);
-            return { ...student, [key]: [...current], [opposite]: [...oppositeSet] } as Student;
-          };
-          return withStudents(state, state.students.map(updateSide));
-        });
+        set((state) => withStudents(state, setRosterConstraint(state.students, id, kind, otherId, enabled)));
       },
 
       markDirty: () => set((state) => ({ revision: state.revision + 1 })),

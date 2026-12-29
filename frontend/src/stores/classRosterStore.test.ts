@@ -7,11 +7,13 @@ import type { ClassRosterRepository } from '../repositories/types';
 import { useClassRosterStore } from './classRosterStore';
 
 let classes = new Map<string, ClassRoster>();
+let saveCalls = 0;
 
 const repository: ClassRosterRepository = {
   listClasses: async () => [...classes.values()].sort((a, b) => a.name.localeCompare(b.name)),
   getClass: async (id) => classes.get(id) ?? null,
   saveClass: async (classRoster) => {
+    saveCalls += 1;
     classes.set(classRoster.id, structuredClone(classRoster));
     return classRoster;
   },
@@ -22,6 +24,7 @@ const repository: ClassRosterRepository = {
 
 beforeEach(() => {
   classes = new Map();
+  saveCalls = 0;
   setClassRosterRepository(repository);
   useClassRosterStore.setState({ classes: null, status: 'idle', error: null });
 });
@@ -74,6 +77,53 @@ describe('classRosterStore', () => {
 
     expect(updated.students.map((student) => student.name)).toEqual(['Grace']);
     expect(updated.updatedAt >= roster.updatedAt).toBe(true);
+    expect(useClassRosterStore.getState().get(roster.id)?.students).toHaveLength(1);
+  });
+
+  it('updates name and students in one save', async () => {
+    const ada = createStudent('Ada', { tags: ['reader'] });
+    const grace = createStudent('Grace');
+    const roster = await useClassRosterStore.getState().createFromStudents('Period 3', [ada]);
+    const before = saveCalls;
+
+    const updated = await useClassRosterStore.getState().update(roster.id, {
+      name: '  Period 3A  ',
+      students: [ada, grace],
+    });
+
+    expect(updated.name).toBe('Period 3A');
+    expect(updated.students.map((student) => student.id)).toEqual([ada.id, grace.id]);
+    expect(updated.students.find((student) => student.id === ada.id)?.tags).toEqual(['reader']);
+    expect(updated.updatedAt >= roster.updatedAt).toBe(true);
+    expect(classes.get(roster.id)).toEqual(updated);
+    expect(useClassRosterStore.getState().get(roster.id)?.name).toBe('Period 3A');
+    expect(saveCalls - before).toBe(1);
+  });
+
+  it('rejects invalid updates without saving or changing the class', async () => {
+    const ada = createStudent('Ada');
+    const roster = await useClassRosterStore.getState().createFromStudents('Period 3', [ada]);
+    await useClassRosterStore.getState().createFromStudents('Algebra 2', [createStudent('Grace')]);
+    const before = saveCalls;
+
+    await expect(
+      useClassRosterStore.getState().update(roster.id, { name: '   ', students: [ada] }),
+    ).rejects.toThrow(/required/i);
+    await expect(
+      useClassRosterStore.getState().update(roster.id, { name: 'algebra 2', students: [ada] }),
+    ).rejects.toThrow(/already exists/i);
+    await expect(
+      useClassRosterStore.getState().update(roster.id, { name: 'Period 3B', students: [] }),
+    ).rejects.toThrow(/at least one/i);
+    await expect(
+      useClassRosterStore.getState().update('missing', {
+        name: 'Other',
+        students: [createStudent('Maya')],
+      }),
+    ).rejects.toThrow(/no longer available/i);
+
+    expect(saveCalls).toBe(before);
+    expect(useClassRosterStore.getState().get(roster.id)?.name).toBe('Period 3');
     expect(useClassRosterStore.getState().get(roster.id)?.students).toHaveLength(1);
   });
 

@@ -6,7 +6,9 @@ import {
   normalizeTags,
 } from '../../domain/planningMetadata';
 import type { LessonUnit } from '../../domain/types';
+import { useUiStore } from '../../stores/uiStore';
 import { Icon } from '../ui/Icons';
+import { UnitEditor } from '../units/UnitEditor';
 
 export interface LessonPlanningValue {
   lessonDate: string | null;
@@ -30,6 +32,8 @@ export function LessonPlanningFields({
   const [tagInput, setTagInput] = useState('');
   const [standardsInput, setStandardsInput] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [creatingUnit, setCreatingUnit] = useState(false);
+  const notify = useUiStore((state) => state.notify);
 
   function applyTags(rawTags: string[]) {
     const entered = rawTags.flatMap((raw) => raw.split(',')).map((raw) => raw.trim()).filter(Boolean);
@@ -80,9 +84,19 @@ export function LessonPlanningFields({
           </div>
         ) : null}
         <div>
-          <label className="label" htmlFor={`${id}-unit`}>
-            Unit
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label className="label mb-0" htmlFor={`${id}-unit`}>
+              Unit
+            </label>
+            <button
+              type="button"
+              className="text-[11px] text-secondary underline-offset-2 hover:text-primary hover:underline"
+              aria-expanded={creatingUnit}
+              onClick={() => setCreatingUnit((open) => !open)}
+            >
+              {creatingUnit ? 'Hide new unit' : 'New unit…'}
+            </button>
+          </div>
           <select
             id={`${id}-unit`}
             className="input"
@@ -101,6 +115,21 @@ export function LessonPlanningFields({
           </select>
         </div>
       </div>
+
+      {creatingUnit ? (
+        <div className="rounded-md border border-default bg-page p-3">
+          <p className="section-label mb-2">New unit</p>
+          <UnitEditor
+            autoFocus
+            onSaved={(unit) => {
+              onChange({ ...value, unitId: unit.id });
+              setCreatingUnit(false);
+              notify(`Created ${unit.name}.`, 'success');
+            }}
+            onCancel={() => setCreatingUnit(false)}
+          />
+        </div>
+      ) : null}
 
       <div>
         <div className="mb-1 flex items-center justify-between gap-2">

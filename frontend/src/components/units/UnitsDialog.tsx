@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LessonUnit } from '../../domain/types';
 import { formatMinutes } from '../../lib/format';
 import { useLibraryStore } from '../../stores/libraryStore';
@@ -6,6 +6,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { useUnitStore } from '../../stores/unitStore';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { Icon } from '../ui/Icons';
+import { UnitEditor } from './UnitEditor';
 
 export function UnitsDialog({
   open,
@@ -20,16 +21,12 @@ export function UnitsDialog({
   const status = useUnitStore((state) => state.status);
   const error = useUnitStore((state) => state.error);
   const refresh = useUnitStore((state) => state.refresh);
-  const create = useUnitStore((state) => state.create);
-  const update = useUnitStore((state) => state.update);
   const remove = useUnitStore((state) => state.remove);
   const summaries = useLibraryStore((state) => state.summaries);
   const notify = useUiStore((state) => state.notify);
 
   const [editing, setEditing] = useState<LessonUnit | null>(null);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formKey, setFormKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<LessonUnit | null>(null);
   const appliedInitial = useRef<string | null>(null);
@@ -41,9 +38,7 @@ export function UnitsDialog({
     }
     void refresh();
     setEditing(null);
-    setName('');
-    setDescription('');
-    setFormError(null);
+    setFormKey((key) => key + 1);
     setDeleting(null);
     setBusy(false);
   }, [open, refresh]);
@@ -55,8 +50,7 @@ export function UnitsDialog({
     if (!unit) return;
     appliedInitial.current = initialEditId;
     setEditing(unit);
-    setName(unit.name);
-    setDescription(unit.description);
+    setFormKey((key) => key + 1);
   }, [open, initialEditId, units]);
 
   useEffect(() => {
@@ -72,37 +66,12 @@ export function UnitsDialog({
 
   function startCreate() {
     setEditing(null);
-    setName('');
-    setDescription('');
-    setFormError(null);
+    setFormKey((key) => key + 1);
   }
 
   function startEdit(unit: LessonUnit) {
     setEditing(unit);
-    setName(unit.name);
-    setDescription(unit.description);
-    setFormError(null);
-  }
-
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (busy) return;
-    setBusy(true);
-    setFormError(null);
-    try {
-      if (editing) {
-        await update(editing.id, { name, description });
-        notify('Unit updated.', 'success');
-      } else {
-        await create(name, description);
-        notify('Unit created.', 'success');
-      }
-      startCreate();
-    } catch (cause) {
-      setFormError(cause instanceof Error ? cause.message : 'Could not save the unit.');
-    } finally {
-      setBusy(false);
-    }
+    setFormKey((key) => key + 1);
   }
 
   return (
@@ -205,10 +174,7 @@ export function UnitsDialog({
               {error ? <p className="mt-2 text-xs text-danger">{error}</p> : null}
             </div>
 
-            <form
-              className="min-w-0 rounded-md border border-default p-3"
-              onSubmit={handleSubmit}
-            >
+            <div className="min-w-0 rounded-md border border-default p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
                 <p className="section-label">{editing ? 'Edit unit' : 'New unit'}</p>
                 {editing ? (
@@ -217,50 +183,18 @@ export function UnitsDialog({
                   </button>
                 ) : null}
               </div>
-              <label className="label" htmlFor="unit-name">
-                Name
-              </label>
-              <input
-                id="unit-name"
-                className="input"
-                value={name}
-                maxLength={80}
-                placeholder="e.g. Probability"
-                onChange={(event) => setName(event.target.value)}
+              <UnitEditor
+                key={`${editing?.id ?? 'new'}:${formKey}`}
+                unit={editing}
+                autoFocus={!editing}
+                onSaved={(_unit, mode) => {
+                  notify(mode === 'edit' ? 'Unit updated.' : 'Unit created.', 'success');
+                  startCreate();
+                }}
+                onCancel={editing ? startCreate : undefined}
+                onBusyChange={setBusy}
               />
-              <label className="label mt-3" htmlFor="unit-description">
-                Description <span className="font-normal">(optional)</span>
-              </label>
-              <textarea
-                id="unit-description"
-                className="textarea"
-                rows={3}
-                value={description}
-                maxLength={2000}
-                placeholder="What this unit covers, and for whom."
-                onChange={(event) => setDescription(event.target.value)}
-              />
-              {formError ? (
-                <p role="alert" className="mt-2 text-xs text-danger">
-                  {formError}
-                </p>
-              ) : null}
-              <div className="mt-3 flex justify-end gap-2">
-                {editing ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={startCreate}
-                    disabled={busy}
-                  >
-                    Cancel
-                  </button>
-                ) : null}
-                <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy ? 'Saving…' : editing ? 'Save unit' : 'Create unit'}
-                </button>
-              </div>
-            </form>
+            </div>
           </div>
 
           <div className="mt-4 flex justify-end">

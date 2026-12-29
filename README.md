@@ -18,6 +18,13 @@ filters, and sorting across list, calendar, and standards-coverage views.
 Scheduled lessons can be rescheduled by dragging them onto a calendar day, and
 standards coverage shows which standards are planned in the current view.
 
+Classes can be created and edited in full (students, tags, together/apart
+constraints) from **Classes**. A class can also be created while planning a
+lesson: the form starts from the lesson roster, links the new class, and keeps
+the lesson's current roster snapshot until you explicitly refresh from the
+class. Units can likewise be created from the planning dialog without leaving
+the lesson.
+
 **Live preview:** <https://feiran-z.github.io/LeViz/>
 
 ## AI lesson authoring

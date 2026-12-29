@@ -3,19 +3,19 @@ import { countRemovedAssignments } from '../../domain/classRoster';
 import type { ClassRoster } from '../../domain/types';
 import {
   applyClassToLesson,
+  attachNewClassToLesson,
   refreshLessonFromClass,
   saveChangesToClass,
-  saveRosterAsClass,
   unlinkLessonClass,
 } from '../../stores/classSession';
 import { useClassRosterStore } from '../../stores/classRosterStore';
 import { useLessonStore } from '../../stores/lessonStore';
 import { useRosterStore } from '../../stores/rosterStore';
 import { useUiStore } from '../../stores/uiStore';
+import { ClassEditorDialog } from '../classes/ClassEditorDialog';
 import { ClassesDialog } from '../classes/ClassesDialog';
 import { Icon } from '../ui/Icons';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
-import { PromptDialog } from '../ui/PromptDialog';
 
 type ConfirmAction =
   | { kind: 'apply'; classRoster: ClassRoster; loss: number }
@@ -37,7 +37,7 @@ export function RosterClassSection() {
   const notify = useUiStore((state) => state.notify);
 
   const [selectedId, setSelectedId] = useState('');
-  const [promptOpen, setPromptOpen] = useState(false);
+  const [newClassOpen, setNewClassOpen] = useState(false);
   const [classesOpen, setClassesOpen] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
 
@@ -88,6 +88,29 @@ export function RosterClassSection() {
     }
   };
 
+  const newClassDialog = (
+    <ClassEditorDialog
+      open={newClassOpen}
+      onClose={() => setNewClassOpen(false)}
+      title="New class"
+      initialStudents={students}
+      note={
+        students.length > 0
+          ? 'This class will be linked to the lesson. The lesson keeps its current roster snapshot until you refresh from the class.'
+          : 'This class will be created and applied to the lesson.'
+      }
+      onCreated={(roster) => {
+        const { applied } = attachNewClassToLesson(roster);
+        notify(
+          applied
+            ? `Using ${roster.name}.`
+            : `Linked ${roster.name}. Refresh from the class to apply roster changes.`,
+          'success',
+        );
+      }}
+    />
+  );
+
   const shell = (children: ReactNode) => (
     <div className="px-4 pb-2">
       <div className="rounded-md border border-default bg-page px-2.5 py-2">
@@ -103,26 +126,8 @@ export function RosterClassSection() {
         </div>
       </div>
       <ClassesDialog open={classesOpen} onClose={() => setClassesOpen(false)} />
+      {newClassDialog}
     </div>
-  );
-
-  const promptDialog = (
-    <PromptDialog
-      open={promptOpen}
-      title="Save roster as class"
-      label="Class name"
-      confirmLabel="Save class"
-      onCancel={() => setPromptOpen(false)}
-      onConfirm={async (name) => {
-        try {
-          const roster = await saveRosterAsClass(name);
-          notify(`Saved ${roster.name} as a class.`, 'success');
-          return null;
-        } catch (cause) {
-          return cause instanceof Error ? cause.message : 'Could not save the class.';
-        }
-      }}
-    />
   );
 
   const confirmDialog = (
@@ -170,10 +175,9 @@ export function RosterClassSection() {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => setPromptOpen(true)}
-            disabled={students.length === 0}
+            onClick={() => setNewClassOpen(true)}
           >
-            Save as class…
+            New class…
           </button>
           <button
             type="button"
@@ -186,7 +190,6 @@ export function RosterClassSection() {
             Unlink
           </button>
         </div>
-        {promptDialog}
         {confirmDialog}
       </>
     );
@@ -271,17 +274,12 @@ export function RosterClassSection() {
         <button
           type="button"
           className="btn btn-ghost btn-sm"
-          onClick={() => setPromptOpen(true)}
-          disabled={students.length === 0}
+          onClick={() => setNewClassOpen(true)}
         >
-          Save as class…
+          New class…
         </button>
-        {students.length === 0 ? (
-          <span className="text-[10px] text-secondary">Add students to save a class</span>
-        ) : null}
       </div>
 
-      {promptDialog}
       {confirmDialog}
     </>
   );
