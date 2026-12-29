@@ -4,7 +4,8 @@ A visual lesson planner. A lesson is an ordered flow of **text segments** (openi
 debriefs, exit tickets) and **layout segments** (a classroom canvas with furniture,
 stations, notes, and assigned students). Everything lives in one document.
 
-Phase 1 is a static SPA that stores lessons in **IndexedDB** — no backend, no network.
+Phase 1 is a static SPA that stores lessons, classes, and units in **IndexedDB** — no
+backend, no network.
 
 ## Quick start
 
@@ -41,7 +42,19 @@ lesson for editing. LeViz makes no AI or network call; the draft is not stored.
 
 ## What is implemented
 
-- Lesson list: create, open, search, export, import, delete.
+- Lesson library: create, open, search, export, import, delete, and filter/sort by
+  class, unit, tag, standard, date, and readiness. Filters and the active view
+  (list, calendar, or standards coverage) are encoded in the URL.
+- **Units and planning metadata**: reusable units with names/descriptions; lesson
+  dates, unit links, tags, and standards edited from the lesson library or the
+  editor's **Planning** dialog. Deleting a unit leaves its lessons linked by id
+  until they are reassigned, so they show as having no available unit.
+- **Calendar view**: scheduled lessons appear on local-date calendar days; drag a
+  lesson to another day to reschedule it, or use the pencil button for an accessible
+  date edit. Unscheduled lessons sit in a side list and can be dragged onto a day.
+- **Standards coverage**: groups the standards attached to lessons in the current
+  filtered view and lists lessons without standards. It shows planned coverage,
+  not what has been taught.
 - Lesson-level **class size** (top bar) — templates build chair counts and seat capacities from it, with or without a roster.
 - **Activity instructions** are prefilled with activity-specific guidance (prep, roles, procedure) for Harkness, debate, mock trial, group discussion, gallery walk, and stations — fully editable.
 - Editor shell: top bar (title, date, period length, running time budget, undo/redo,
@@ -68,7 +81,9 @@ lesson for editing. LeViz makes no AI or network call; the draft is not stored.
 - **Lesson overview**: a read-only single-page view of every segment in order, with
   rendered text, room schematics, instructions, annotations, and every student
   assignment by seat/station (even unannotated stations) — plus print support.
-- Export/import: versioned JSON (`.leviz.json`) with lossless round-trip.
+- Export/import: versioned JSON (`.leviz.json`) with lossless round-trip; current
+  files use schema version 2, and version 1 lesson/workspace files are migrated on
+  import.
 - **AI lesson drafts**: use the "Instructions for AI" link or copy button on the lesson
   list with your own AI tool, then Import the returned `leviz-lesson-brief` JSON. LeViz
   expands the current text/layout templates, validates the result, and saves a normal,
@@ -81,12 +96,13 @@ lesson for editing. LeViz makes no AI or network call; the draft is not stored.
 ```
 src/
   domain/        pure types, grouping, templates, geometry (snap/hit-test), serialization,
+                 schema/migrations, planning metadata, calendar and standards helpers,
                  AI lesson-draft parsing and expansion (authoring/)
-  repositories/  LessonRepository contract + IndexedDB implementation + factory
+  repositories/  lesson/class/unit/workspace repository contracts + IndexedDB implementation
   stores/        lessonStore + rosterStore (zundo), uiStore (no history),
-                 libraryStore (list ops), lessonSession (open/close orchestration)
+                 libraryStore (list ops), unitStore, lessonSession (open/close orchestration)
   canvas/        Konva stage, node views, toolbar, note dialog, canvas tokens
-  components/    segments, panels, layout, UI primitives
+  components/    segments, panels, layout, library, units, UI primitives
   pages/         lesson list, editor, not found
   hooks/         theme, autosave, undo/redo
 ```
@@ -97,34 +113,43 @@ repository; `uiStore` never enters undo history.
 
 ## Data & storage
 
-- IndexedDB database `leviz`, object store `lessons` keyed by `id`, indexed by `updatedAt`.
-- A lesson is one document: metadata, roster, and ordered segments (TipTap JSON only in
-  `TextSegment.content`; node notes are plain text).
-- Export uses `{ "schemaVersion": 1, "lesson": { … } }`; `parse(serialize(lesson))` is
-  deep-equal to the original lesson.
+- IndexedDB database `leviz`, current database version 4, with object stores
+  `lessons`, `classes`, and `units`. Lessons are indexed by `updatedAt`; classes and
+  units are indexed by `name`.
+- The database version is independent of the document schema. Lessons, classes,
+  units, and exports currently use **document schema version 2**. Version 1
+  documents are migrated forward step by step and then strictly validated.
+- A lesson is one document: metadata (including date, unit link, tags, standards),
+  roster, and ordered segments (TipTap JSON only in `TextSegment.content`; node notes
+  are plain text).
+- Export uses `{ "schemaVersion": 2, "lesson": { … } }`; `parse(serialize(lesson))`
+  is deep-equal to the original lesson. A workspace backup uses
+  `{ "kind": "leviz-workspace", "schemaVersion": 2, "lessons": […], "classes": […],
+  "units": […] }`.
+- **Preview reset:** upgrading a pre-v3 preview database clears its lessons/classes;
+  upgrading a v3 database keeps them and adds the units store. Workspace restore
+  supports replace, keep, and copy; copied lessons remap class and unit references.
 
 ## Deploying
 
-Phase 1 is a static bundle:
+The frontend is a static bundle:
 
 ```bash
 npm run build
-# serve dist/ with a static host; rewrite unknown paths to /index.html
+# CI deploys frontend/dist to GitHub Pages after npm run verify succeeds on main
 ```
 
-Deep links (`/lessons/:id`) require SPA fallback. Phase 2 will copy `dist/*` into
-PocketBase's `pb_public/`, which provides fallback via `indexFallback`.
-
-`VITE_POCKETBASE_URL` is reserved for Phase 2. If set today the app warns and
-continues with IndexedDB.
+Routes use `HashRouter`, so shared links look like `/LeViz/#/lessons/:id` and work
+on GitHub Pages without server rewrites.
 
 ## Known limitations (Phase 1)
 
-- Data is per browser profile. Export is the backup/sharing path.
-- The roster is per lesson (shared class rosters are deferred to Phase 3).
+- Data is per browser profile. The workspace backup is the safe-copy path; a
+  single-lesson export carries planning metadata but not the unit definition.
 - Autosave is debounced ~0.9 s; a very fast tab close can drop the last keystrokes.
 - Canvas nodes are pointer-driven; keyboard placement is not implemented.
-- Bundle is a single ~1.15 MB chunk (Konva + TipTap); code-splitting is future work.
+- The editor route is the largest JavaScript chunk; the bundle budget script guards
+  the initial and route budgets.
 
 ## Verification
 

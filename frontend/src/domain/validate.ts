@@ -1,10 +1,22 @@
 import {
-  createEngagement,
   ENGAGEMENT_DIMENSIONS,
   ENGAGEMENT_LEVELS,
 } from './engagement';
 import { isSafeLinkHref } from './links';
-import { resolveClassSize } from './lesson';
+import { MAX_CLASS_SIZE, MIN_CLASS_SIZE } from './lesson';
+import {
+  MAX_STANDARDS,
+  MAX_STANDARD_LENGTH,
+  MAX_TAGS,
+  MAX_TAG_LENGTH,
+  normalizePlanningText,
+} from './planningMetadata';
+import {
+  MAX_UNIT_DESCRIPTION_LENGTH,
+  MAX_UNIT_NAME_LENGTH,
+  normalizeUnitDescription,
+  normalizeUnitName,
+} from './unit';
 import {
   RICH_TEXT_HEADING_LEVELS,
   RICH_TEXT_INLINE_NODES,
@@ -13,7 +25,6 @@ import {
 } from './richText';
 import {
   ACTIVITY_TYPES,
-  NODE_TYPE_INFO,
   NODE_TYPES,
   type ActivityType,
   type CanvasNode,
@@ -23,6 +34,7 @@ import {
   type EngagementLevel,
   type LayoutSegment,
   type Lesson,
+  type LessonUnit,
   type NodeNote,
   type NodeType,
   type RichTextDoc,
@@ -33,9 +45,11 @@ import {
 } from './types';
 
 /**
- * L1 — strict validation for documents crossing the import boundary. Nothing
- * from a file is trusted until every field, id, reference, and rich-text node
- * has been checked. The returned object is a fresh, normalized document.
+ * L1 — strict validation for documents crossing a persistence/import boundary.
+ * Nothing is trusted until every field, id, reference, and rich-text node has
+ * been checked. The returned object is a fresh canonical document: no field is
+ * defaulted or clamped here. Older documents are upgraded by schema migrations
+ * before they reach this validator.
  */
 
 const ACTIVITY_TYPE_SET: ReadonlySet<string> = new Set<ActivityType>([
@@ -88,7 +102,8 @@ function assertDateString(value: unknown, label: string): string {
 }
 
 function assertLessonDate(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
+  assert(value !== undefined, 'lesson.lessonDate is required (use null for no date).');
+  if (value === null) return null;
   const text = assertString(value, 'lesson.lessonDate');
   assert(/^\d{4}-\d{2}-\d{2}$/.test(text), 'lesson.lessonDate must be YYYY-MM-DD or null.');
   assert(
@@ -98,10 +113,43 @@ function assertLessonDate(value: unknown): string | null {
   return text;
 }
 
+function assertNullableId(value: unknown, label: string): string | null {
+  assert(value !== undefined, `${label} is required (use null for none).`);
+  if (value === null) return null;
+  const text = assertString(value, label);
+  assert(text.trim().length > 0, `${label} must not be empty.`);
+  return text;
+}
+
 function assertStringArray(value: unknown, label: string): string[] {
-  if (value === undefined) return [];
   assert(Array.isArray(value), `${label} must be an array.`);
   return value.map((item, index) => assertString(item, `${label}[${index}]`));
+}
+
+function assertPlanningList(
+  value: unknown,
+  label: string,
+  maxCount: number,
+  maxLength: number,
+): string[] {
+  const list = assertStringArray(value, label);
+  assert(list.length <= maxCount, `${label} can contain at most ${maxCount} values.`);
+  const seen = new Set<string>();
+  return list.map((item, index) => {
+    assert(item.length > 0, `${label}[${index}] must not be empty.`);
+    assert(
+      item === normalizePlanningText(item),
+      `${label}[${index}] must be trimmed with single spaces.`,
+    );
+    assert(
+      Array.from(item).length <= maxLength,
+      `${label}[${index}] must be ${maxLength} characters or fewer.`,
+    );
+    const key = item.toLowerCase();
+    assert(!seen.has(key), `${label} contains duplicate value “${item}”.`);
+    seen.add(key);
+    return item;
+  });
 }
 
 function assertEngagement(value: unknown, label: string): EngagementDesign {
@@ -118,11 +166,6 @@ function assertEngagement(value: unknown, label: string): EngagementDesign {
     behavioral: value['behavioral'] as EngagementLevel,
     affective: value['affective'] as EngagementLevel,
   };
-}
-
-function optionalEngagement(value: unknown, label: string): EngagementDesign | null {
-  if (value === undefined || value === null) return null;
-  return assertEngagement(value, label);
 }
 
 function assertStudent(value: unknown, label: string): Student {
@@ -267,7 +310,7 @@ function assertBlockNode(value: unknown, label: string, depth: number): RichText
 }
 
 export function validateRichTextDoc(value: unknown, label = 'content'): RichTextDoc | null {
-  if (value === undefined || value === null) return null;
+  if (value === null) return null;
   assert(isRecord(value), `${label} must be an object or null.`);
   assert(value['type'] === 'doc', `${label}.type must be doc.`);
   const content = value['content'];
@@ -280,11 +323,12 @@ export function validateRichTextDoc(value: unknown, label = 'content'): RichText
 }
 
 function assertNote(value: unknown, label: string): NodeNote | null {
-  if (value === undefined || value === null) return null;
+  assert(value !== undefined, `${label} is required (use null for no note).`);
+  if (value === null) return null;
   assert(isRecord(value), `${label} must be an object or null.`);
   return {
-    title: value['title'] === undefined ? '' : assertString(value['title'], `${label}.title`),
-    body: value['body'] === undefined ? '' : assertString(value['body'], `${label}.body`),
+    title: assertString(value['title'], `${label}.title`),
+    body: assertString(value['body'], `${label}.body`),
   };
 }
 
@@ -297,10 +341,7 @@ function assertCanvasNode(
   const type = value['type'];
   assert(NODE_TYPE_SET.has(String(type)), `${label}.type “${String(type)}” is not supported.`);
   const nodeType = type as NodeType;
-  const capacity =
-    value['capacity'] === undefined
-      ? NODE_TYPE_INFO[nodeType].capacity
-      : assertNonNegativeInteger(value['capacity'], `${label}.capacity`);
+  const capacity = assertNonNegativeInteger(value['capacity'], `${label}.capacity`);
   const assigned = assertStringArray(value['assignedStudentIds'], `${label}.assignedStudentIds`);
   const assignedSeen = new Set<string>();
   for (const id of assigned) {
@@ -312,6 +353,11 @@ function assertCanvasNode(
     assigned.length <= capacity,
     `${label} has ${assigned.length} assigned students but capacity ${capacity}.`,
   );
+  assert(value['engagement'] !== undefined, `${label}.engagement is required (use null for none).`);
+  const engagement =
+    value['engagement'] === null
+      ? null
+      : assertEngagement(value['engagement'], `${label}.engagement`);
 
   return {
     id: assertNonEmptyString(value['id'], `${label}.id`),
@@ -320,10 +366,10 @@ function assertCanvasNode(
     y: assertFiniteNumber(value['y'], `${label}.y`),
     width: assertPositiveNumber(value['width'], `${label}.width`),
     height: assertPositiveNumber(value['height'], `${label}.height`),
-    rotation: value['rotation'] === undefined ? 0 : assertFiniteNumber(value['rotation'], `${label}.rotation`),
-    label: value['label'] === undefined ? NODE_TYPE_INFO[nodeType].label : assertString(value['label'], `${label}.label`),
+    rotation: assertFiniteNumber(value['rotation'], `${label}.rotation`),
+    label: assertString(value['label'], `${label}.label`),
     capacity,
-    engagement: optionalEngagement(value['engagement'], `${label}.engagement`),
+    engagement,
     note: assertNote(value['note'], `${label}.note`),
     assignedStudentIds: assigned,
   };
@@ -352,9 +398,9 @@ function assertSegment(value: unknown, label: string, rosterIds: ReadonlySet<str
   const id = assertNonEmptyString(value['id'], `${label}.id`);
   const kind = value['kind'];
   assert(kind === 'text' || kind === 'layout', `${label}.kind must be text or layout.`);
-  const title = value['title'] === undefined ? '' : assertString(value['title'], `${label}.title`);
+  const title = assertString(value['title'], `${label}.title`);
   const durationMin = assertNonNegativeInteger(value['durationMin'], `${label}.durationMin`);
-  const engagement = optionalEngagement(value['engagement'], `${label}.engagement`);
+  const engagement = assertEngagement(value['engagement'], `${label}.engagement`);
 
   if (kind === 'text') {
     const text: TextSegment = {
@@ -362,7 +408,7 @@ function assertSegment(value: unknown, label: string, rosterIds: ReadonlySet<str
       kind: 'text',
       title,
       durationMin,
-      engagement: engagement ?? createEngagement(),
+      engagement,
       content: validateRichTextDoc(value['content'], `${label}.content`),
     };
     return text;
@@ -379,8 +425,8 @@ function assertSegment(value: unknown, label: string, rosterIds: ReadonlySet<str
     title,
     durationMin,
     activityType: activityType as ActivityType,
-    instructions: value['instructions'] === undefined ? '' : assertString(value['instructions'], `${label}.instructions`),
-    engagement: engagement ?? createEngagement(),
+    instructions: assertString(value['instructions'], `${label}.instructions`),
+    engagement,
     canvas: assertCanvas(value['canvas'], `${label}.canvas`, rosterIds),
   };
   return layout;
@@ -400,21 +446,21 @@ export function validateLessonDocument(value: unknown): Lesson {
   const roster = rosterRaw.map((student, index) => assertStudent(student, `lesson.roster[${index}]`));
   const rosterIds = assertRoster(roster, 'lesson.roster');
 
-  const rawClassSize = value['classSize'];
+  const classSize = assertFiniteNumber(value['classSize'], 'lesson.classSize');
   assert(
-    rawClassSize === undefined ||
-      (typeof rawClassSize === 'number' && Number.isFinite(rawClassSize)),
-    'lesson.classSize must be a number.',
+    Number.isInteger(classSize) && classSize >= MIN_CLASS_SIZE && classSize <= MAX_CLASS_SIZE,
+    `lesson.classSize must be a whole number between ${MIN_CLASS_SIZE} and ${MAX_CLASS_SIZE}.`,
   );
-  const classSize = resolveClassSize(rawClassSize, roster.length);
 
-  const rawClassId = value['classId'];
-  assert(
-    rawClassId === undefined || rawClassId === null || typeof rawClassId === 'string',
-    'lesson.classId must be a string or null.',
+  const classId = assertNullableId(value['classId'], 'lesson.classId');
+  const unitId = assertNullableId(value['unitId'], 'lesson.unitId');
+  const tags = assertPlanningList(value['tags'], 'lesson.tags', MAX_TAGS, MAX_TAG_LENGTH);
+  const standards = assertPlanningList(
+    value['standards'],
+    'lesson.standards',
+    MAX_STANDARDS,
+    MAX_STANDARD_LENGTH,
   );
-  const classId =
-    typeof rawClassId === 'string' && rawClassId.trim().length > 0 ? rawClassId : null;
 
   const segmentsRaw = value['segments'];
   assert(Array.isArray(segmentsRaw), 'lesson.segments must be an array.');
@@ -433,6 +479,9 @@ export function validateLessonDocument(value: unknown): Lesson {
     durationMin,
     classSize,
     classId,
+    unitId,
+    tags,
+    standards,
     createdAt,
     updatedAt,
     roster,
@@ -452,5 +501,32 @@ export function validateClassRoster(value: unknown): ClassRoster {
     students,
     createdAt: assertDateString(value['createdAt'], 'class.createdAt'),
     updatedAt: assertDateString(value['updatedAt'], 'class.updatedAt'),
+  };
+}
+
+export function validateLessonUnit(value: unknown): LessonUnit {
+  assert(isRecord(value), 'unit must be an object.');
+  const name = assertString(value['name'], 'unit.name');
+  assert(name.length > 0, 'unit.name must not be empty.');
+  assert(name === normalizeUnitName(name), 'unit.name must be trimmed with single spaces.');
+  assert(
+    Array.from(name).length <= MAX_UNIT_NAME_LENGTH,
+    `unit.name must be ${MAX_UNIT_NAME_LENGTH} characters or fewer.`,
+  );
+  const description = assertString(value['description'], 'unit.description');
+  assert(
+    description === normalizeUnitDescription(description),
+    'unit.description must be trimmed.',
+  );
+  assert(
+    Array.from(description).length <= MAX_UNIT_DESCRIPTION_LENGTH,
+    `unit.description must be ${MAX_UNIT_DESCRIPTION_LENGTH} characters or fewer.`,
+  );
+  return {
+    id: assertNonEmptyString(value['id'], 'unit.id'),
+    name,
+    description,
+    createdAt: assertDateString(value['createdAt'], 'unit.createdAt'),
+    updatedAt: assertDateString(value['updatedAt'], 'unit.updatedAt'),
   };
 }

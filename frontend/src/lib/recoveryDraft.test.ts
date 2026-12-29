@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createLesson } from '../domain/lesson';
+import { SCHEMA_VERSION, parseLesson } from '../domain/serialize';
 import {
   clearRecoveryDraft,
   listRecoveryDrafts,
@@ -21,7 +22,7 @@ describe('recoveryDraft', () => {
     expect(draft?.title).toBe('Recovery me');
     expect(draft?.savedAt).toBe('2026-12-12T10:00:00.000Z');
     const file = JSON.parse(draft!.documentJson) as { schemaVersion: number; lesson: { title: string } };
-    expect(file.schemaVersion).toBe(1);
+    expect(file.schemaVersion).toBe(SCHEMA_VERSION);
     expect(file.lesson.title).toBe('Recovery me');
   });
 
@@ -61,6 +62,33 @@ describe('recoveryDraft', () => {
 
     expect(readRecoveryDraft('broken', storage)).toBeNull();
     expect(listRecoveryDrafts(storage)).toEqual([]);
+  });
+
+  it('restores the old v1 lesson document inside a legacy draft through migration', () => {
+    const storage = memoryStorage();
+    const lesson = createLesson('Legacy draft');
+    const rawLesson = { ...lesson, schemaVersion: 1 } as Record<string, unknown>;
+    delete rawLesson['unitId'];
+    delete rawLesson['tags'];
+    delete rawLesson['standards'];
+    storage.setItem(
+      `leviz:recovery:v1:${lesson.id}`,
+      JSON.stringify({
+        version: 1,
+        lessonId: lesson.id,
+        title: lesson.title,
+        savedAt: '2026-12-12T10:00:00.000Z',
+        documentJson: JSON.stringify({ schemaVersion: 1, lesson: rawLesson }),
+      }),
+    );
+
+    const draft = readRecoveryDraft(lesson.id, storage);
+    expect(draft).not.toBeNull();
+    const restored = parseLesson(draft!.documentJson);
+    expect(restored.unitId).toBeNull();
+    expect(restored.tags).toEqual([]);
+    expect(restored.standards).toEqual([]);
+    expect(restored.title).toBe('Legacy draft');
   });
 
   it('tolerates a storage that rejects writes', () => {

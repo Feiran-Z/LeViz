@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { temporal } from 'zundo';
 import { pruneAssignmentsToRoster } from '../domain/classRoster';
 import { clampClassSize, createLayoutSegment, createTextSegment, totalMinutes } from '../domain/lesson';
+import { normalizeStandards, normalizeTags } from '../domain/planningMetadata';
 import { applyTemplate, templateFor } from '../domain/templates';
 import type {
   ActivityType,
@@ -101,6 +102,15 @@ interface LessonState {
   setLessonDate: (date: string | null) => void;
   setPeriodMinutes: (minutes: number) => void;
   setClassSize: (size: number) => void;
+  setUnitId: (unitId: string | null) => void;
+  setTags: (tags: readonly string[]) => void;
+  setStandards: (standards: readonly string[]) => void;
+  setPlanning: (planning: {
+    lessonDate?: string | null;
+    unitId?: string | null;
+    tags?: readonly string[];
+    standards?: readonly string[];
+  }) => void;
 
   addTextSegment: (templateId?: TextTemplateId) => string | null;
   addLayoutSegment: (activityType: ActivityType) => string | null;
@@ -442,6 +452,30 @@ export const useLessonStore = create<LessonState>()(
           mutate((lesson) => ({ ...lesson, durationMin: clampMinutes(minutes) })),
         setClassSize: (size) =>
           mutate((lesson) => ({ ...lesson, classSize: clampClassSize(size) })),
+        setUnitId: (unitId) => mutate((lesson) => ({ ...lesson, unitId })),
+        setTags: (tags) => {
+          const normalized = normalizeTags(tags);
+          mutate((lesson) => ({ ...lesson, tags: normalized }));
+        },
+        setStandards: (standards) => {
+          const normalized = normalizeStandards(standards);
+          mutate((lesson) => ({ ...lesson, standards: normalized }));
+        },
+        setPlanning: (planning) => {
+          const tags =
+            planning.tags === undefined ? undefined : normalizeTags(planning.tags);
+          const standards =
+            planning.standards === undefined
+              ? undefined
+              : normalizeStandards(planning.standards);
+          mutate((lesson) => ({
+            ...lesson,
+            ...(planning.lessonDate !== undefined ? { lessonDate: planning.lessonDate } : {}),
+            ...(planning.unitId !== undefined ? { unitId: planning.unitId } : {}),
+            ...(tags !== undefined ? { tags } : {}),
+            ...(standards !== undefined ? { standards } : {}),
+          }));
+        },
 
         addTextSegment: (templateId = 'blank') => {
           const lesson = get().lesson;

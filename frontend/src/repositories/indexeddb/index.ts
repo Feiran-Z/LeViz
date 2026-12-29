@@ -1,4 +1,5 @@
 import { totalMinutes } from '../../domain/lesson';
+import { decodeLessonRecord, encodeLessonRecord } from '../../domain/schema';
 import { assessLessonReadiness } from '../../domain/readiness';
 import type { Lesson, LessonSummary } from '../../domain/types';
 import { LessonConflictError } from '../errors';
@@ -23,6 +24,9 @@ export function summarize(lesson: Lesson): LessonSummary {
     segmentCount: lesson.segments.length,
     studentCount: lesson.roster.length,
     classId: lesson.classId,
+    unitId: lesson.unitId,
+    tags: [...lesson.tags],
+    standards: [...lesson.standards],
     updatedAt: lesson.updatedAt,
     ...(readiness ? { readiness } : {}),
   };
@@ -38,7 +42,7 @@ export class IndexedDbLessonRepository implements LessonRepository {
 
   async listLessons(): Promise<LessonSummary[]> {
     const db = await this.dbPromise;
-    const lessons = await db.getAll('lessons');
+    const lessons = (await db.getAll('lessons')).map(decodeLessonRecord);
     return lessons
       .map(summarize)
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -46,11 +50,13 @@ export class IndexedDbLessonRepository implements LessonRepository {
 
   async getLesson(id: string): Promise<Lesson | null> {
     const db = await this.dbPromise;
-    return (await db.get('lessons', id)) ?? null;
+    const raw = await db.get('lessons', id);
+    return raw ? decodeLessonRecord(raw) : null;
   }
 
   async saveLesson(lesson: Lesson, options?: SaveLessonOptions): Promise<Lesson> {
     const db = await this.dbPromise;
+    const encoded = encodeLessonRecord(lesson);
     // The read and the put share one readwrite transaction. IndexedDB
     // serializes readwrite transactions across same-origin tabs, so the
     // compare-then-write is atomic even between two LeViz tabs.
@@ -63,7 +69,10 @@ export class IndexedDbLessonRepository implements LessonRepository {
       throw error;
     };
 
-    const stored = (await store.get(lesson.id)) ?? null;
+    const raw = await store.get(lesson.id);
+    // Refuse to overwrite a malformed or future-version record. A valid v1
+    // record is decoded here and rewritten as v2 on the put below.
+    const stored = raw ? decodeLessonRecord(raw) : null;
     if (options?.expectedUpdatedAt !== undefined) {
       if (options.expectedUpdatedAt === null) {
         // "Expect no record": creating is fine, anything present conflicts.
@@ -75,9 +84,10 @@ export class IndexedDbLessonRepository implements LessonRepository {
       }
     }
 
-    await store.put(structuredClone(lesson));
+    await store.put(encoded);
     await tx.done;
-    return lesson;
+    const { schemaVersion: _schemaVersion, ...canonical } = encoded;
+    return canonical;
   }
 
   async deleteLesson(id: string): Promise<void> {

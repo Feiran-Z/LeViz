@@ -1,4 +1,4 @@
-import type { ClassRoster, Lesson, LessonSummary } from '../domain/types';
+import type { ClassRoster, Lesson, LessonSummary, LessonUnit } from '../domain/types';
 
 export interface SaveLessonOptions {
   /**
@@ -30,9 +30,17 @@ export interface ClassRosterRepository {
   deleteClass(id: string): Promise<void>;
 }
 
+/** The unit planning library. Lessons hold only a soft reference to a unit. */
+export interface UnitRepository {
+  listUnits(): Promise<LessonUnit[]>;
+  saveUnit(unit: LessonUnit): Promise<LessonUnit>;
+  deleteUnit(id: string): Promise<void>;
+}
+
 export interface WorkspaceContents {
   lessons: Lesson[];
   classes: ClassRoster[];
+  units: LessonUnit[];
 }
 
 /**

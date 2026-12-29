@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CLASS_SIZE, createCanvasNode, createLayoutSegment, createLesson, createStudent, createTextSegment } from './lesson';
+import { createCanvasNode, createLayoutSegment, createLesson, createStudent, createTextSegment } from './lesson';
 import { MAX_LESSON_FILE_BYTES, parseLesson, SCHEMA_VERSION, serializeLesson } from './serialize';
 import type { Lesson } from './types';
 
@@ -33,7 +33,7 @@ describe('serialize', () => {
     expect(JSON.stringify(restored)).toBe(JSON.stringify(lesson));
   });
 
-  it('fills engagement defaults in documents written before the field existed', () => {
+  it('rejects documents that omit engagement instead of filling defaults', () => {
     const lesson = createLesson('Old engagement');
     const text = createTextSegment('Do Now');
     const layout = createLayoutSegment('station-rotation');
@@ -43,21 +43,26 @@ describe('serialize', () => {
     delete (layout.canvas.nodes[0] as { engagement?: unknown }).engagement;
     lesson.segments = [text, layout];
 
-    const restored = parseLesson(serializeLesson(lesson));
+    expect(() => parseLesson(serializeLesson(lesson))).toThrow(/engagement must be an object/);
+  });
 
-    expect(restored.segments[0]?.engagement).toEqual({
-      cognitive: 'medium',
-      behavioral: 'medium',
-      affective: 'medium',
-    });
-    const restoredLayout = restored.segments[1];
-    if (!restoredLayout || restoredLayout.kind !== 'layout') throw new Error('layout missing');
-    expect(restoredLayout.engagement).toEqual({
-      cognitive: 'medium',
-      behavioral: 'medium',
-      affective: 'medium',
-    });
-    expect(restoredLayout.canvas.nodes[0]?.engagement).toBeNull();
+  it('migrates v1 lessons by adding empty planning metadata', () => {
+    const lesson = createLesson('Old planning');
+    lesson.classId = 'class_1';
+    const raw = JSON.parse(JSON.stringify({ schemaVersion: 1, lesson })) as {
+      schemaVersion: number;
+      lesson: Record<string, unknown>;
+    };
+    delete raw.lesson['unitId'];
+    delete raw.lesson['tags'];
+    delete raw.lesson['standards'];
+
+    const restored = parseLesson(JSON.stringify(raw));
+
+    expect(restored.unitId).toBeNull();
+    expect(restored.tags).toEqual([]);
+    expect(restored.standards).toEqual([]);
+    expect(restored.classId).toBe('class_1');
   });
 
   it('round-trips a lesson classId', () => {
@@ -66,13 +71,13 @@ describe('serialize', () => {
     expect(parseLesson(serializeLesson(lesson)).classId).toBe('class_1');
   });
 
-  it('normalizes a missing classId to null', () => {
+  it('rejects a missing classId', () => {
     const lesson = createLesson('Old class lesson');
     const raw = JSON.parse(JSON.stringify({ schemaVersion: 1, lesson })) as {
       lesson: Record<string, unknown>;
     };
     delete raw.lesson['classId'];
-    expect(parseLesson(JSON.stringify(raw)).classId).toBeNull();
+    expect(() => parseLesson(JSON.stringify(raw))).toThrow(/classId is required/);
   });
 
   it('writes the schema version', () => {
@@ -80,7 +85,7 @@ describe('serialize', () => {
     expect(parsed.schemaVersion).toBe(SCHEMA_VERSION);
   });
 
-  it('infers classSize for documents written before the field existed', () => {
+  it('rejects a missing classSize', () => {
     const lesson = createLesson('Old');
     const raw = JSON.parse(
       JSON.stringify({
@@ -89,13 +94,13 @@ describe('serialize', () => {
       }),
     ) as { lesson: Record<string, unknown> };
     delete raw.lesson['classSize'];
-    expect(parseLesson(JSON.stringify(raw)).classSize).toBe(2);
+    expect(() => parseLesson(JSON.stringify(raw))).toThrow(/classSize/);
 
     const empty = JSON.parse(JSON.stringify({ schemaVersion: 1, lesson: { ...lesson, roster: [] } })) as {
       lesson: Record<string, unknown>;
     };
     delete empty.lesson['classSize'];
-    expect(parseLesson(JSON.stringify(empty)).classSize).toBe(DEFAULT_CLASS_SIZE);
+    expect(() => parseLesson(JSON.stringify(empty))).toThrow(/classSize/);
   });
 
   it('rejects a non-numeric classSize', () => {

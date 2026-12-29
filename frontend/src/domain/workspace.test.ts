@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createClassRoster } from './classRoster';
 import { createLesson, createStudent, createTextSegment } from './lesson';
+import { createLessonUnit } from './unit';
 import {
   MAX_WORKSPACE_FILE_BYTES,
   WORKSPACE_KIND,
@@ -10,7 +11,7 @@ import {
   serializeWorkspace,
   type WorkspaceBackup,
 } from './workspace';
-import type { ClassRoster, Lesson } from './types';
+import type { ClassRoster, Lesson, LessonUnit } from './types';
 
 function lesson(id: string, title = `Lesson ${id}`, classId: string | null = null): Lesson {
   const value = createLesson(title);
@@ -29,21 +30,34 @@ function roster(id: string, name = `Class ${id}`): ClassRoster {
   return value;
 }
 
-function backup(lessons: Lesson[], classes: ClassRoster[]): WorkspaceBackup {
+function unit(id: string, name = `Unit ${id}`): LessonUnit {
+  const value = createLessonUnit(name);
+  value.id = id;
+  value.updatedAt = '2026-01-01T10:00:00.000Z';
+  return value;
+}
+
+function backup(
+  lessons: Lesson[],
+  classes: ClassRoster[],
+  units: LessonUnit[] = [],
+): WorkspaceBackup {
   return {
     kind: WORKSPACE_KIND,
     schemaVersion: WORKSPACE_SCHEMA_VERSION,
     exportedAt: '2026-01-02T10:00:00.000Z',
     lessons,
     classes,
+    units,
   };
 }
 
 describe('workspace backup', () => {
-  it('round-trips all lessons and classes', () => {
+  it('round-trips all lessons, classes and units', () => {
     const lessons = [lesson('l1', 'Motion', 'c1'), lesson('l2', 'Forces')];
     const classes = [roster('c1', 'Period 3')];
-    const json = serializeWorkspace(lessons, classes, '2026-01-02T10:00:00.000Z');
+    const units = [unit('u1', 'Motion unit')];
+    const json = serializeWorkspace(lessons, classes, units, '2026-01-02T10:00:00.000Z');
 
     const restored = parseWorkspace(json);
 
@@ -53,6 +67,29 @@ describe('workspace backup', () => {
     expect(restored.lessons.map((item) => item.id)).toEqual(['l1', 'l2']);
     expect(restored.classes.map((item) => item.name)).toEqual(['Period 3']);
     expect(restored.lessons[0]?.classId).toBe('c1');
+    expect(restored.units.map((item) => item.name)).toEqual(['Motion unit']);
+  });
+
+  it('migrates a v1 workspace by adding units and empty planning metadata', () => {
+    const file = backup([lesson('l1')], [roster('c1')]);
+    const raw = JSON.parse(JSON.stringify(file)) as {
+      schemaVersion: number;
+      units?: LessonUnit[];
+      lessons: Array<Record<string, unknown>>;
+    };
+    raw.schemaVersion = 1;
+    delete raw.units;
+    delete raw.lessons[0]!['unitId'];
+    delete raw.lessons[0]!['tags'];
+    delete raw.lessons[0]!['standards'];
+
+    const restored = parseWorkspace(JSON.stringify(raw));
+
+    expect(restored.schemaVersion).toBe(WORKSPACE_SCHEMA_VERSION);
+    expect(restored.units).toEqual([]);
+    expect(restored.lessons[0]?.unitId).toBeNull();
+    expect(restored.lessons[0]?.tags).toEqual([]);
+    expect(restored.lessons[0]?.standards).toEqual([]);
   });
 
   it('rejects a single-lesson export as a workspace backup', () => {
@@ -90,6 +127,16 @@ describe('workspace backup', () => {
     ).toThrow(/duplicate class id/);
   });
 
+  it('rejects duplicate unit ids and names', () => {
+    const first = unit('u1', 'Fractions');
+    expect(() => parseWorkspace(JSON.stringify(backup([], [], [first, first])))).toThrow(
+      /duplicate unit id/,
+    );
+    expect(() =>
+      parseWorkspace(JSON.stringify(backup([], [], [first, unit('u2', 'Fractions')]))),
+    ).toThrow(/duplicate unit name/);
+  });
+
   it('rejects class students that reference outside the class', () => {
     const broken = roster('c1', 'Period 3');
     broken.students[0]!.notWith = ['missing'];
@@ -106,7 +153,13 @@ describe('workspace backup', () => {
 describe('planWorkspaceRestore', () => {
   it('replaces id conflicts and adds missing items', () => {
     const file = backup([lesson('l1'), lesson('l2')], [roster('c1')]);
-    const plan = planWorkspaceRestore(file, new Set(['l1']), [roster('c1', 'Current')], 'replace');
+    const plan = planWorkspaceRestore(
+      file,
+      new Set(['l1']),
+      [roster('c1', 'Current')],
+      'replace',
+      [],
+    );
 
     expect(plan.lessons.map((item) => item.id)).toEqual(['l1', 'l2']);
     expect(plan.classes.map((item) => item.id)).toEqual(['c1']);
@@ -117,7 +170,13 @@ describe('planWorkspaceRestore', () => {
 
   it('keeps existing items and adds only the missing ones', () => {
     const file = backup([lesson('l1'), lesson('l2')], [roster('c1')]);
-    const plan = planWorkspaceRestore(file, new Set(['l1']), [roster('c1', 'Current')], 'keep');
+    const plan = planWorkspaceRestore(
+      file,
+      new Set(['l1']),
+      [roster('c1', 'Current')],
+      'keep',
+      [],
+    );
 
     expect(plan.lessons.map((item) => item.id)).toEqual(['l2']);
     expect(plan.classes).toEqual([]);
@@ -132,7 +191,7 @@ describe('planWorkspaceRestore', () => {
       [roster('c1', 'Period 3')],
     );
     const existingClasses = [roster('c1', 'Period 3'), roster('c2', 'Period 4')];
-    const plan = planWorkspaceRestore(file, new Set(['l1']), existingClasses, 'copy');
+    const plan = planWorkspaceRestore(file, new Set(['l1']), existingClasses, 'copy', []);
 
     expect(plan.lessons).toHaveLength(2);
     const copiedLesson = plan.lessons.find((item) => item.id !== 'l2');
@@ -153,12 +212,34 @@ describe('planWorkspaceRestore', () => {
 
   it('copies without conflicts as plain additions', () => {
     const file = backup([lesson('l3', 'New', 'c3')], [roster('c3', 'Period 9')]);
-    const plan = planWorkspaceRestore(file, new Set(), [], 'copy');
+    const plan = planWorkspaceRestore(file, new Set(), [], 'copy', []);
 
     expect(plan.lessons.map((item) => item.id)).toEqual(['l3']);
     expect(plan.classes.map((item) => item.id)).toEqual(['c3']);
     expect(plan.counts.lessonsAdded).toBe(1);
     expect(plan.counts.classesAdded).toBe(1);
     expect(plan.classes[0]?.name).toBe('Period 9');
+  });
+
+  it('copies a conflicting unit and remaps the lesson unit link', () => {
+    const sourceUnit = unit('u1', 'Fractions');
+    const sourceLesson = lesson('l1', 'Equivalent fractions');
+    sourceLesson.unitId = 'u1';
+    const file = backup([sourceLesson], [], [sourceUnit]);
+
+    const plan = planWorkspaceRestore(
+      file,
+      new Set(),
+      [],
+      'copy',
+      [unit('u1', 'Current fractions')],
+    );
+
+    expect(plan.units).toHaveLength(1);
+    const copiedUnit = plan.units[0]!;
+    expect(copiedUnit.id).not.toBe('u1');
+    expect(copiedUnit.name).toMatch(/Fractions \(restored/);
+    expect(plan.lessons[0]?.unitId).toBe(copiedUnit.id);
+    expect(plan.counts.unitsCopied).toBe(1);
   });
 });

@@ -20,6 +20,7 @@ import {
 import { useClassRosterStore } from '../../stores/classRosterStore';
 import { useLibraryStore } from '../../stores/libraryStore';
 import { useUiStore } from '../../stores/uiStore';
+import { useUnitStore } from '../../stores/unitStore';
 import type { WorkspaceConflicts } from '../../stores/workspaceStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { Icon } from '../ui/Icons';
@@ -94,15 +95,19 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
     await Promise.all([
       useLibraryStore.getState().refresh(),
       useClassRosterStore.getState().refresh(),
+      useUnitStore.getState().refresh(),
     ]);
-    const replaced = plan.counts.lessonsReplaced + plan.counts.classesReplaced;
-    const skipped = plan.counts.lessonsSkipped + plan.counts.classesSkipped;
-    const copied = plan.counts.lessonsCopied + plan.counts.classesCopied;
-    let message = `Restored ${plural(plan.lessons.length, 'lesson', 'lessons')} and ${plural(
+    const replaced =
+      plan.counts.lessonsReplaced + plan.counts.classesReplaced + plan.counts.unitsReplaced;
+    const skipped =
+      plan.counts.lessonsSkipped + plan.counts.classesSkipped + plan.counts.unitsSkipped;
+    const copied =
+      plan.counts.lessonsCopied + plan.counts.classesCopied + plan.counts.unitsCopied;
+    let message = `Restored ${plural(plan.lessons.length, 'lesson', 'lessons')}, ${plural(
       plan.classes.length,
       'class',
       'classes',
-    )}.`;
+    )} and ${plural(plan.units.length, 'unit', 'units')}.`;
     if (replaced > 0) message += ` Replaced ${plural(replaced, 'existing item', 'existing items')}.`;
     if (skipped > 0) message += ` Kept ${plural(skipped, 'existing item', 'existing items')}.`;
     if (copied > 0) message += ` Added ${plural(copied, 'copy', 'copies')} alongside your existing items.`;
@@ -116,7 +121,12 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
     setError(null);
     try {
       const backup = await createBackup();
-      const serialized = serializeWorkspace(backup.lessons, backup.classes, backup.exportedAt);
+      const serialized = serializeWorkspace(
+        backup.lessons,
+        backup.classes,
+        backup.units,
+        backup.exportedAt,
+      );
       const sizeError = backupSizeError('workspace', utf8ByteLength(serialized));
       if (sizeError) {
         setError(`${sizeError} Remove large content or export lessons individually.`);
@@ -130,11 +140,11 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
       writeLastBackup(stamp);
       setLastBackupAt(stamp);
       notify(
-        `Downloaded backup with ${plural(backup.lessons.length, 'lesson', 'lessons')} and ${plural(
+        `Downloaded backup with ${plural(backup.lessons.length, 'lesson', 'lessons')}, ${plural(
           backup.classes.length,
           'class',
           'classes',
-        )}.`,
+        )} and ${plural(backup.units.length, 'unit', 'units')}.`,
         'success',
       );
     } catch (cause) {
@@ -155,7 +165,11 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
     try {
       const backup = parseWorkspace(await readFileAsText(file));
       const conflicts = await inspect(backup);
-      if (conflicts.lessons.length === 0 && conflicts.classes.length === 0) {
+      if (
+        conflicts.lessons.length === 0 &&
+        conflicts.classes.length === 0 &&
+        conflicts.units.length === 0
+      ) {
         await restoreAndRefresh(backup, 'keep');
       } else {
         setPending({ backup, conflicts });
@@ -180,7 +194,10 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
     }
   };
 
-  const conflictCount = (pending?.conflicts.lessons.length ?? 0) + (pending?.conflicts.classes.length ?? 0);
+  const conflictCount =
+    (pending?.conflicts.lessons.length ?? 0) +
+    (pending?.conflicts.classes.length ?? 0) +
+    (pending?.conflicts.units.length ?? 0);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="presentation">
@@ -203,7 +220,7 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
               Backup &amp; restore
             </h2>
             <p className="text-xs text-secondary">
-              Back up every lesson and reusable class, or bring a backup into this browser.
+              Back up every lesson, reusable class and unit, or bring a backup into this browser.
             </p>
           </div>
           <button
@@ -223,7 +240,7 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
               <div>
                 <h3 className="text-sm font-semibold">Back up this browser</h3>
                 <p className="mt-0.5 text-xs leading-relaxed text-secondary">
-                  Downloads one JSON file with all lessons, classes, notes, and rosters.
+                  Downloads one JSON file with all lessons, classes, units, notes, and rosters.
                 </p>
               </div>
               <button
@@ -252,7 +269,7 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
               <div>
                 <h3 className="text-sm font-semibold">Restore a backup</h3>
                 <p className="mt-0.5 text-xs leading-relaxed text-secondary">
-                  Choose a LeViz workspace backup. Existing lessons and classes are never
+                  Choose a LeViz workspace backup. Existing lessons, classes and units are never
                   removed; you decide how conflicts are handled.
                 </p>
               </div>
@@ -290,8 +307,9 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
             <section className="rounded-md border border-strong bg-page p-3">
               <h3 className="text-sm font-semibold">Some items already exist</h3>
               <p className="mt-0.5 text-xs leading-relaxed text-secondary">
-                This backup has {plural(pending.backup.lessons.length, 'lesson', 'lessons')} and{' '}
-                {plural(pending.backup.classes.length, 'class', 'classes')}. {conflictCount}{' '}
+                This backup has {plural(pending.backup.lessons.length, 'lesson', 'lessons')},{' '}
+                {plural(pending.backup.classes.length, 'class', 'classes')} and{' '}
+                {plural(pending.backup.units.length, 'unit', 'units')}. {conflictCount}{' '}
                 {conflictCount === 1 ? 'item matches' : 'items match'} this browser.
               </p>
               <ul className="mt-2 max-h-24 space-y-0.5 overflow-y-auto text-[11px] text-secondary">
@@ -301,7 +319,10 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
                 {pending.conflicts.classes.slice(0, 4).map((item) => (
                   <li key={`class-${item.id}`}>Class · {item.name}</li>
                 ))}
-                {conflictCount > 8 ? <li>…and {conflictCount - 8} more</li> : null}
+                {pending.conflicts.units.slice(0, 4).map((item) => (
+                  <li key={`unit-${item.id}`}>Unit · {item.name}</li>
+                ))}
+                {conflictCount > 12 ? <li>…and {conflictCount - 12} more</li> : null}
               </ul>
               <div className="mt-3 flex flex-wrap justify-end gap-2">
                 <button

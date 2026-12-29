@@ -7,6 +7,9 @@ function sampleLesson(id: string, updatedAt: string): Lesson {
   const lesson = createLesson(`Lesson ${id}`);
   lesson.id = id;
   lesson.updatedAt = updatedAt;
+  lesson.unitId = 'unit_planning';
+  lesson.tags = ['Algebra', 'Discussion'];
+  lesson.standards = ['CCSS.6.RP.A.1'];
   lesson.roster = [createStudent('Ada'), createStudent('Grace')];
   lesson.segments = [createTextSegment('Opening'), createLayoutSegment('station-rotation')];
   const layout = lesson.segments[1];
@@ -56,6 +59,9 @@ export function runLessonRepositoryContract(
       expect(summary.studentCount).toBe(2);
       expect(summary.totalMinutes).toBe(20);
       expect(summary.classId).toBeNull();
+      expect(summary.unitId).toBe('unit_planning');
+      expect(summary.tags).toEqual(['Algebra', 'Discussion']);
+      expect(summary.standards).toEqual(['CCSS.6.RP.A.1']);
       expect(list.find((item) => item.id === 'older')?.classId).toBe('class_alpha');
     });
 
