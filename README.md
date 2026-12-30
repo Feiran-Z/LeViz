@@ -58,6 +58,18 @@ live in [`frontend/public/ai/`](frontend/public/ai/) and are served at `/LeViz/a
 - **Storage protection is best-effort.** LeViz asks the browser for persistent storage
   and shows the result in Backup & restore. Back up anyway: browser eviction policies
   vary.
+- **Offline after the first visit.** Production builds install a service worker that
+  caches the app shell, route chunks, fonts, and AI authoring files. After one online
+  visit, the library, editor, Teach mode, and print materials keep working without a
+  network connection. Updates are never applied silently: a banner lets you reload
+  when it is safe to do so, and other open tabs can keep using the previous shell.
+  The service worker caches app files only, never lesson data.
+- **Storage reminders are conservative.** When persistent storage is not granted or
+  browser storage is getting full, the lesson list reminds you to back up or snooze
+  the reminder. Backing up clears it. The reminder never shows for an empty library.
+- **Teach mode keeps the screen awake.** While Teach mode is open and visible, LeViz
+  asks the browser for a screen Wake Lock and releases it when you leave or switch
+  tabs. Browsers without Wake Lock keep working normally.
 - **Imports are validated.** Lesson and workspace files are checked for document shape,
   IDs, roster references, rich-text nodes, safe `http`/`https`/`mailto` links, and
   planning metadata limits. Oversized files are rejected before parsing, and exports
@@ -93,7 +105,9 @@ npm test           # Vitest
 npm run typecheck  # tsc -b --force
 npm run build      # production build under /LeViz/
 npm run preview    # serve the production build at http://localhost:4173/LeViz/
-npm run verify     # typecheck, tests, build, bundle budget, and style-class check (what CI runs)
+npm run check:offline  # validate the manifest and service-worker precache against dist/
+npm run check:offline:browser  # Playwright smoke against the production build
+npm run verify     # typecheck, tests, build, bundle budget, style-class check, and offline shell check (what CI runs)
 ```
 
 Routing uses `HashRouter` because GitHub Pages has no SPA rewrites; shared lesson
@@ -105,10 +119,11 @@ for the browser tab session. Set `VITE_PREVIEW_GATE=false` to build without it.
 ## Deployment
 
 `.github/workflows/ci.yml` runs the `verify` job (typecheck, tests, production
-build, bundle check, and style-class check) on every pull request and on pushes to `main`. A pull
+build, bundle check, style-class check, and offline shell check) on every pull request and on pushes to `main`. A pull
 request is checked without deploying.
 
-When `verify` succeeds on `main`, the same workflow deploys the exact
+It also installs Chromium and runs the offline browser smoke against the built app.
+When both succeed on `main`, the same workflow deploys the exact
 `frontend/dist` artifact that was verified to GitHub Pages. The workflow can
 also be run manually from the Actions tab: choose `main` to verify and deploy,
 or any other ref to verify only.

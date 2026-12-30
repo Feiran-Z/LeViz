@@ -9,12 +9,14 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
+    "check:offline": "node scripts/check-offline.mjs",
+    "check:offline:browser": "node scripts/check-offline-browser.mjs",
     "check:styles": "node scripts/check-styles.mjs",
     "preview": "vite preview --base /LeViz/",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc -b --force",
-    "verify": "npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:styles"
+    "verify": "npm run typecheck && npm test && npm run build && npm run check:bundle && npm run check:styles && npm run check:offline"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

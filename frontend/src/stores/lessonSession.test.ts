@@ -6,8 +6,9 @@ import { registerFlush } from '../lib/flushRegistry';
 import { memoryStorage } from '../lib/memoryStorage.test-utils';
 import { readRecoveryDraft, stashRecoveryDraft } from '../lib/recoveryDraft';
 import { setLessonRepository } from '../repositories';
+import { LessonConflictError } from '../repositories/errors';
 import type { LessonRepository } from '../repositories/types';
-import { closeLesson, openLesson } from './lessonSession';
+import { closeLesson, openLesson, prepareForReload } from './lessonSession';
 import { lessonWrites, useLessonStore } from './lessonStore';
 import { useRosterStore } from './rosterStore';
 
@@ -241,5 +242,92 @@ describe('recovery drafts', () => {
 
     expect(useLessonStore.getState().status).toBe('missing');
     expect(useLessonStore.getState().recoveryDraft?.lessonId).toBe(lesson.id);
+  });
+});
+
+describe('prepareForReload', () => {
+  it('returns ok for a clean, saved lesson without writing', async () => {
+    const result = await prepareForReload();
+    expect(result.ok).toBe(true);
+    expect(saveCount).toBe(0);
+    expect(useLessonStore.getState().status).toBe('ready');
+  });
+
+  it('flushes editors and waits for the save before allowing a reload', async () => {
+    const gate = deferred();
+    const events: string[] = [];
+    setLessonRepository({
+      ...repository,
+      saveLesson: async (lesson) => {
+        saveCount += 1;
+        events.push('save:start');
+        await gate.promise;
+        events.push(`save:end:${lesson.title}`);
+        return lesson;
+      },
+    });
+    const unregister = registerFlush(() => {
+      events.push('flush');
+      useLessonStore.getState().setTitle('Flushed before reload');
+    });
+
+    const reload = prepareForReload();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(events).toEqual(['flush', 'save:start']);
+    expect(saveCount).toBe(1);
+
+    gate.resolve();
+    const result = await reload;
+    unregister();
+
+    expect(events).toEqual(['flush', 'save:start', 'save:end:Flushed before reload']);
+    expect(result.ok).toBe(true);
+    expect(useLessonStore.getState().saveState).toBe('saved');
+  });
+
+  it('blocks the reload after a save error and keeps the open lesson', async () => {
+    setLessonRepository({
+      ...repository,
+      saveLesson: async () => {
+        throw new Error('Storage is full.');
+      },
+    });
+    useLessonStore.getState().setTitle('Unsaved edit');
+
+    const result = await prepareForReload();
+
+    expect(result.ok).toBe(false);
+    expect(result.message).toMatch(/could not finish saving/i);
+    expect(useLessonStore.getState().lesson?.title).toBe('Unsaved edit');
+    expect(useLessonStore.getState().saveState).toBe('error');
+  });
+
+  it('blocks the reload after a save conflict without discarding the lesson', async () => {
+    setLessonRepository({
+      ...repository,
+      saveLesson: async () => {
+        throw new LessonConflictError('modified', null);
+      },
+    });
+    useLessonStore.getState().setTitle('Conflicting edit');
+
+    const result = await prepareForReload();
+
+    expect(result.ok).toBe(false);
+    expect(useLessonStore.getState().saveState).toBe('conflict');
+    expect(useLessonStore.getState().lesson?.title).toBe('Conflicting edit');
+  });
+
+  it('allows a read-only lesson reload (Teach/Print never persist)', async () => {
+    useLessonStore.getState().setDiscarding(true);
+    useLessonStore.getState().setTitle('Read only');
+
+    const result = await prepareForReload();
+
+    expect(result.ok).toBe(true);
+    expect(saveCount).toBe(0);
+    expect(useLessonStore.getState().lesson?.title).toBe('Read only');
   });
 });

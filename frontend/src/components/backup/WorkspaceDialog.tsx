@@ -12,6 +12,7 @@ import {
   type WorkspaceRestoreMode,
 } from '../../domain/workspace';
 import { downloadText, readFileAsText } from '../../lib/download';
+import { readLastBackupAt, writeLastBackupAt } from '../../lib/backup';
 import { formatTimestamp } from '../../lib/format';
 import {
   requestPersistentStorage,
@@ -24,24 +25,6 @@ import { useUnitStore } from '../../stores/unitStore';
 import type { WorkspaceConflicts } from '../../stores/workspaceStore';
 import { useWorkspaceStore } from '../../stores/workspaceStore';
 import { Icon } from '../ui/Icons';
-
-const LAST_BACKUP_KEY = 'leviz-last-workspace-backup';
-
-function readLastBackup(): string | null {
-  try {
-    return window.localStorage.getItem(LAST_BACKUP_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function writeLastBackup(value: string): void {
-  try {
-    window.localStorage.setItem(LAST_BACKUP_KEY, value);
-  } catch {
-    // Blocked storage: the timestamp just won't survive a reload.
-  }
-}
 
 function storageLabel(state: StoragePersistenceState | null): string {
   if (state === 'persisted') return 'Protected: the browser will not clear this data automatically.';
@@ -75,7 +58,7 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
     setBusy(false);
     setError(null);
     setPending(null);
-    setLastBackupAt(readLastBackup());
+    setLastBackupAt(readLastBackupAt());
     void requestPersistentStorage().then(setStorageState);
   }, [open]);
 
@@ -137,7 +120,7 @@ export function WorkspaceDialog({ open, onClose }: { open: boolean; onClose: () 
         serialized,
       );
       const stamp = new Date().toISOString();
-      writeLastBackup(stamp);
+      writeLastBackupAt(stamp);
       setLastBackupAt(stamp);
       notify(
         `Downloaded backup with ${plural(backup.lessons.length, 'lesson', 'lessons')}, ${plural(
