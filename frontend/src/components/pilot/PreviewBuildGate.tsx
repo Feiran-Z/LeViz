@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PILOT_FEEDBACK_URL, PREVIEW_GATE_ENABLED } from '../../lib/pilot';
+import { requestPersistentStorage } from '../../lib/storage';
 
 const ACK_KEY = 'leviz-preview-gate-acknowledged';
 
@@ -68,6 +69,9 @@ export function PreviewBuildGate({
   if (!enabled || !open) return null;
 
   const acknowledge = () => {
+    // The acknowledgment click is a user gesture, the best moment to ask the
+    // browser to keep the local lesson library.
+    void requestPersistentStorage();
     try {
       window.sessionStorage.setItem(ACK_KEY, '1');
     } catch {

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { buildTeachRun } from '../domain/teach';
 import type { Lesson, Student } from '../domain/types';
 import { useLessonDocument } from '../hooks/useLessonDocument';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { useTeachRun } from '../hooks/useTeachRun';
 import { useLessonStore } from '../stores/lessonStore';
 import { useRosterStore } from '../stores/rosterStore';
@@ -86,6 +87,7 @@ function TeachRunner({
   onExit: () => void;
 }) {
   const run = useMemo(() => buildTeachRun(lesson.segments), [lesson.segments]);
+  useScreenWakeLock(run.segments.length > 0);
   const teach = useTeachRun({ lessonId, run });
   const { state, segment, actions } = teach;
   const [restartOpen, setRestartOpen] = useState(false);

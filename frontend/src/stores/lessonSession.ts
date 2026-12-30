@@ -112,3 +112,40 @@ export async function closeLesson({ save = true }: { save?: boolean } = {}): Pro
   if (token !== requestToken) return; // another lesson opened
   clearLessonSession();
 }
+
+export interface PrepareForReloadResult {
+  ok: boolean;
+  message: string;
+}
+
+/**
+ * Make the current lesson safe before a page reload. Mirrors the save part of
+ * closeLesson without tearing down the session; a failed or conflicted save
+ * blocks the reload so the teacher can resolve it first.
+ */
+export async function prepareForReload(): Promise<PrepareForReloadResult> {
+  flushEditors();
+  if (shouldPersistLesson()) {
+    await useLessonStore.getState().save();
+  }
+  await lessonWrites.idle();
+
+  const state = useLessonStore.getState();
+  if (state.status === 'ready') {
+    if (isSaveFailure(state.saveState)) {
+      return {
+        ok: false,
+        message:
+          'LeViz could not finish saving this lesson, so it was not reloaded. Resolve the save issue first.',
+      };
+    }
+    if (shouldPersistLesson()) {
+      return {
+        ok: false,
+        message:
+          'LeViz still has unsaved changes, so it was not reloaded. Save the lesson before updating.',
+      };
+    }
+  }
+  return { ok: true, message: '' };
+}

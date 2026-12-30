@@ -25,8 +25,10 @@ Requires Node ≥ 20 (verified on v25.8.1) and npm.
 | `npm run preview` | Serve the built `dist/` locally |
 | `npm test` | Vitest: domain, serialization, geometry, repository contract |
 | `npm run typecheck` | Strict TypeScript build check |
+| `npm run check:offline` | Validate the production manifest, service-worker precache list, assets, and shell-size budget |
+| `npm run check:offline:browser` | Production-build Playwright smoke: offline reload, editing, Teach mode, Wake Lock (uses installed Chrome or Playwright Chromium) |
 | `npm run check:styles` | Verify every source class is a real Tailwind utility, custom CSS class, or documented marker/hook |
-| `npm run verify` | Typecheck, tests, production build, bundle budget, and style-class check (what CI runs) |
+| `npm run verify` | Typecheck, tests, production build, bundle budget, style-class check, and offline shell check (what CI runs) |
 
 ## AI lesson authoring
 
@@ -96,6 +98,23 @@ lesson for editing. LeViz makes no AI or network call; the draft is not stored.
   expands the current text/layout templates, validates the result, and saves a normal,
   editable lesson. See [AI lesson authoring](#ai-lesson-authoring). No runtime AI or
   network call; the draft is not stored.
+- **Installable offline shell**: production builds include a web manifest and
+  generated service worker. The shell precaches all route chunks, fonts, icons, and
+  AI authoring files, so the library, editor, Teach mode, and print route open and
+  reload offline after one online visit. A global offline banner reflects browser
+  connectivity. The worker caches app files only — never lesson data, which stays in
+  IndexedDB.
+- **Deliberate updates**: a new deploy produces an update banner instead of a silent
+  reload. "Reload to update" first flushes editors and waits for the save; a save
+  error or conflict blocks the reload. Other tabs get an "updated in another tab"
+  banner and can keep using the previous shell cache until they reload.
+- **Storage protection and reminders**: LeViz requests persistent storage, shows the
+  result in Backup & restore, and reminds you to back up when persistence is not
+  granted or storage usage is high. Back up or choose Later (7-day snooze); backups
+  suppress the reminder for 14 days. It never shows for an empty library.
+- **Teach mode Wake Lock**: an open, visible Teach run requests a screen Wake Lock
+  and releases it on exit or when the tab is hidden. Unsupported or denied browsers
+  keep running the lesson and timer normally.
 - Light and dark themes following `prefers-color-scheme` with a manual override.
 
 ## Structure
@@ -136,6 +155,24 @@ repository; `uiStore` never enters undo history.
 - **Preview reset:** upgrading a pre-v3 preview database clears its lessons/classes;
   upgrading a v3 database keeps them and adds the units store. Workspace restore
   supports replace, keep, and copy; copied lessons remap class and unit references.
+- **Offline cache:** the service worker uses its own `leviz-shell-*` caches plus a
+  small `leviz-sw-meta` cache for cache bookkeeping. It keeps the current and one
+  previous shell, so other open tabs keep working while an update waits for reload.
+  App data is never copied into these caches.
+
+## Offline, install, and updates
+
+The service worker is generated only by `npm run build` and registers only in
+production, so use `npm run preview` to try it locally. The first visit must be
+online. After the shell installs, offline reloads work for the library, editor,
+Teach mode, and print route; edits still save to IndexedDB. The browser can install
+LeViz as an app from its own install control (there is no custom install button).
+
+Updates wait for an explicit **Reload to update**. If a save fails or the lesson is
+in conflict, the reload is refused and the existing recovery controls remain. A tab
+that did not reload can continue using the previous shell and sees an update notice.
+Storage reminders and Wake Lock are described in the feature list above. LeViz has
+no backend, so offline support does not add cross-device sync or backup.
 
 ## Deploying
 
@@ -143,7 +180,8 @@ The frontend is a static bundle:
 
 ```bash
 npm run build
-# CI deploys frontend/dist to GitHub Pages after npm run verify succeeds on main
+# CI verifies and runs the offline smoke first, then deploys frontend/dist to
+# GitHub Pages on main
 ```
 
 Routes use `HashRouter`, so shared links look like `/LeViz/#/lessons/:id` and work
@@ -157,11 +195,18 @@ on GitHub Pages without server rewrites.
 - Canvas nodes are pointer-driven; keyboard placement is not implemented.
 - The editor route is the largest JavaScript chunk; the bundle budget script guards
   the initial and route budgets.
+- Offline support requires one online visit and does not extend to new deploys while
+  offline; updates need a network connection and an explicit reload.
+- The service worker is production-only. There is no in-app install button, and
+  automated coverage checks the offline shell; the two-build update flow remains a
+  manual checklist.
+- Wake Lock requires a secure context and a supporting browser; it is best-effort.
 
 ## Verification
 
 ```bash
-npm run verify                             # typecheck + tests + build + bundle budget + style-class check
+npm run verify                             # typecheck + tests + build + bundle budget + styles + offline shell
+npm run check:offline:browser              # against the verified build; uses Chrome or Playwright Chromium
 node .claude/skills/run-leviz-frontend/driver.mjs --flow lesson
 ```
 

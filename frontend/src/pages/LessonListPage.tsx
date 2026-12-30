@@ -4,6 +4,7 @@ import { WorkspaceDialog } from '../components/backup/WorkspaceDialog';
 import { ClassesDialog } from '../components/classes/ClassesDialog';
 import { LibraryCalendar } from '../components/library/LibraryCalendar';
 import { LibraryFilters } from '../components/library/LibraryFilters';
+import { StorageReminderBanner } from '../components/library/StorageReminderBanner';
 import { LessonPlanningDialog } from '../components/library/LessonPlanningDialog';
 import type { LessonPlanningValue } from '../components/library/LessonPlanningFields';
 import {
@@ -39,6 +40,7 @@ import { parseLesson, serializeLesson } from '../domain/serialize';
 import { WORKSPACE_KIND } from '../domain/workspace';
 import type { Lesson, LessonSummary, LibraryView } from '../domain/types';
 import { useThemeToggle } from '../hooks/useTheme';
+import { useStorageHealth } from '../hooks/useStorageHealth';
 import { downloadText, readFileAsText } from '../lib/download';
 import { formatMinutes, formatShortDate, formatTimestamp, slugify } from '../lib/format';
 import {
@@ -97,6 +99,9 @@ export function LessonListPage() {
   const units = useUnitStore((state) => state.units);
   const unitsStatus = useUnitStore((state) => state.status);
   const refreshUnits = useUnitStore((state) => state.refresh);
+  const { reminder: storageReminder, snooze: snoozeStorageReminder } = useStorageHealth(
+    summaries?.length ?? 0,
+  );
   const [searchParams, setSearchParams] = useSearchParams();
 
   const knownClassIds = useMemo(
@@ -496,6 +501,11 @@ export function LessonListPage() {
       </header>
 
       <PilotNotice onBackup={() => setBackupOpen(true)} />
+      <StorageReminderBanner
+        reminder={storageReminder}
+        onBackup={() => setBackupOpen(true)}
+        onLater={snoozeStorageReminder}
+      />
       <PreviewBuildGate />
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-5 pb-20 pt-10">

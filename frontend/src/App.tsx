@@ -2,8 +2,11 @@ import { lazy, Suspense } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { RouteFallback } from './components/layout/RouteFallback';
 import { StorageLifecycleBanner } from './components/layout/StorageLifecycleBanner';
+import { OfflineBanner } from './components/layout/OfflineBanner';
+import { UpdateBanner } from './components/layout/UpdateBanner';
 import { Toasts } from './components/ui/Toasts';
 import { useAutosave } from './hooks/useAutosave';
+import { useServiceWorker } from './hooks/useServiceWorker';
 import { useThemeEffect } from './hooks/useTheme';
 import { LessonListPage } from './pages/LessonListPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -21,9 +24,12 @@ const PrintMaterialsPage = lazy(() =>
 export default function App() {
   useThemeEffect();
   useAutosave();
+  const { state: serviceWorker, reloadForUpdate } = useServiceWorker();
 
   return (
     <>
+      <OfflineBanner />
+      <UpdateBanner state={serviceWorker} onReload={reloadForUpdate} />
       <StorageLifecycleBanner />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
