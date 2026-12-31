@@ -42,6 +42,10 @@ import type { Lesson, LessonSummary, LibraryView } from '../domain/types';
 import { useThemeToggle } from '../hooks/useTheme';
 import { useStorageHealth } from '../hooks/useStorageHealth';
 import { downloadText, readFileAsText } from '../lib/download';
+import {
+  AI_INSTRUCTIONS_TEXT,
+  resolveInstructionsHref,
+} from '../lib/aiInstructions';
 import { formatMinutes, formatShortDate, formatTimestamp, slugify } from '../lib/format';
 import { inInstalledAppWindow } from '../lib/pwaContext';
 import {
@@ -137,7 +141,9 @@ export function LessonListPage() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copyingInstructions, setCopyingInstructions] = useState(false);
-  const [instructionsHref, setInstructionsHref] = useState(AI_INSTRUCTIONS_URL);
+  const [instructionsHref] = useState(() =>
+    resolveInstructionsHref(inInstalledAppWindow(), AI_INSTRUCTIONS_URL),
+  );
   const [editingSummary, setEditingSummary] = useState<LessonSummary | null>(null);
   const [recoveryDrafts, setRecoveryDrafts] = useState<RecoveryDraft[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -160,35 +166,6 @@ export function LessonListPage() {
     const refreshDrafts = () => setRecoveryDrafts(listRecoveryDrafts());
     refreshDrafts();
     return subscribeRecoveryDrafts(refreshDrafts);
-  }, []);
-
-  // In a browser tab, serving the markdown from the PWA scope lets installed-PWA
-  // navigation capture move the click into the app window. A Blob URL keeps the
-  // instructions in the same browser tab context. Inside the app window, use the
-  // canonical markdown file so it opens in an app window.
-  useEffect(() => {
-    if (inInstalledAppWindow()) return;
-    let cancelled = false;
-    let objectUrl: string | null = null;
-    void fetch(AI_INSTRUCTIONS_URL)
-      .then((response) => {
-        if (!response.ok) throw new Error('Could not load the AI instructions.');
-        return response.text();
-      })
-      .then((text) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(
-          new Blob([text], { type: 'text/plain;charset=utf-8' }),
-        );
-        setInstructionsHref(objectUrl);
-      })
-      .catch(() => {
-        // Keep the canonical markdown URL as the fallback.
-      });
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
   }, []);
 
   // Keep the URL canonical once the data it depends on has loaded: drop
@@ -299,13 +276,7 @@ export function LessonListPage() {
       if (!navigator.clipboard) {
         throw new Error('Clipboard is unavailable. Open the Instructions for AI link instead.');
       }
-      const response = await fetch(AI_INSTRUCTIONS_URL);
-      if (!response.ok) {
-        throw new Error(
-          'Could not load the AI instructions. Open the Instructions for AI link instead.',
-        );
-      }
-      await navigator.clipboard.writeText(await response.text());
+      await navigator.clipboard.writeText(AI_INSTRUCTIONS_TEXT);
       notify('AI instructions copied.', 'success');
     } catch (cause) {
       notify(
