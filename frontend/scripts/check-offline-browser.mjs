@@ -58,6 +58,17 @@ async function waitForSaved(page) {
   await page.getByText('Saved', { exact: true }).waitFor({ timeout: 8_000 });
 }
 
+async function assertInstructionsPage(page) {
+  await page.waitForLoadState('domcontentloaded');
+  const body = await page.locator('body').innerText();
+  if (
+    !body.includes('LeViz AI lesson authoring instructions') ||
+    body.includes('Your lessons')
+  ) {
+    throw new Error('The AI instructions route served the app shell instead of the markdown file.');
+  }
+}
+
 async function run() {
   if (!existsSync(join(DIST, 'sw.js')) || !existsSync(join(DIST, 'index.html'))) {
     throw new Error('dist/ is missing the production build. Run `npm run verify` or `npm run build` first.');
@@ -145,6 +156,17 @@ async function run() {
     await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Your lessons' }).waitFor();
 
+    console.log('Offline smoke: AI instructions link');
+    const [instructionsPage] = await Promise.all([
+      context.waitForEvent('page'),
+      page.getByRole('link', { name: 'Instructions for AI', exact: true }).click(),
+    ]);
+    try {
+      await assertInstructionsPage(instructionsPage);
+    } finally {
+      await instructionsPage.close();
+    }
+
     // Import the bundled AI sample while online and wait for the editor save.
     console.log('Offline smoke: import sample');
     await page.getByLabel('Import a lesson file').setInputFiles(SAMPLE);
@@ -165,6 +187,17 @@ async function run() {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.getByRole('heading', { name: 'Your lessons' }).waitFor();
     await page.getByRole('link', { name: title, exact: true }).first().waitFor();
+
+    console.log('Offline smoke: offline AI instructions');
+    const offlineInstructions = await context.newPage();
+    try {
+      await offlineInstructions.goto(`${BASE_URL}ai/lesson-authoring.md`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await assertInstructionsPage(offlineInstructions);
+    } finally {
+      await offlineInstructions.close();
+    }
 
     // Offline editor + reload + edit save.
     console.log('Offline smoke: offline editor');
@@ -230,7 +263,9 @@ async function run() {
       throw new Error(`Console errors: ${consoleErrors.join(' | ')}`);
     }
     await context.close();
-    console.log('Offline browser smoke passed: install, offline list/editor/Teach, edit persistence, Wake Lock.');
+    console.log(
+      'Offline browser smoke passed: install, AI instructions, offline list/editor/Teach, edit persistence, Wake Lock.',
+    );
   } finally {
     if (browser) await browser.close().catch(() => undefined);
     preview.kill('SIGTERM');

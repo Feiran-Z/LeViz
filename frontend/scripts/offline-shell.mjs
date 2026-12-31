@@ -81,9 +81,16 @@ export function offlineShell() {
       }
 
       const sorted = [...files].sort();
+      let template;
+      try {
+        template = readFileSync(TEMPLATE_PATH, 'utf8');
+      } catch (cause) {
+        throw new Error(`Offline shell: could not read the service-worker template: ${cause.message}`);
+      }
       const hash = createHash('sha256');
-      hash.update('leviz-shell-v1');
+      hash.update('leviz-shell-v2');
       hash.update(base);
+      hash.update(template);
       let totalBytes = 0;
       for (const file of sorted) {
         const absolute = join(outDir, file);
@@ -104,12 +111,6 @@ export function offlineShell() {
 
       const cacheName = `leviz-shell-${hash.digest('hex').slice(0, 12)}`;
       const urls = sorted.map((file) => toUrl(base, file));
-      let template;
-      try {
-        template = readFileSync(TEMPLATE_PATH, 'utf8');
-      } catch (cause) {
-        throw new Error(`Offline shell: could not read the service-worker template: ${cause.message}`);
-      }
       const worker = template
         .replace('__CACHE_NAME__', cacheName)
         .replace('__PRECACHE_URLS__', JSON.stringify(urls, null, 2));

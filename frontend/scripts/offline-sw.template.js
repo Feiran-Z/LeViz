@@ -9,6 +9,8 @@ const SHELL_PREFIX = 'leviz-shell-';
 const META_CACHE = 'leviz-sw-meta';
 const META_KEY = new URL('__leviz-sw-meta__', self.registration.scope).href;
 const INDEX_KEY = new URL('index.html', self.registration.scope).href;
+const SCOPE_PATH = new URL(self.registration.scope).pathname;
+const INDEX_PATH = new URL(INDEX_KEY).pathname;
 const SW_PATH = new URL('sw.js', self.registration.scope).pathname;
 const ROBOTS_PATH = new URL('robots.txt', self.registration.scope).pathname;
 
@@ -111,7 +113,13 @@ self.addEventListener('fetch', (event) => {
   if (!url.pathname.startsWith(scope.pathname)) return;
   if (url.pathname === SW_PATH || url.pathname === ROBOTS_PATH) return;
 
-  if (request.mode === 'navigate') {
+  // App routes live in the hash fragment, so only the app entry points need
+  // the cached shell. Other same-origin navigations (for example the AI
+  // instruction Markdown) must be served as their own precached files.
+  if (
+    request.mode === 'navigate' &&
+    (url.pathname === SCOPE_PATH || url.pathname === INDEX_PATH)
+  ) {
     event.respondWith(
       (async () => {
         const cached = await cachedResponse(INDEX_KEY);
